@@ -50,26 +50,29 @@ def sha256_file(p):
     return h.hexdigest()
 
 
-def generate_inputs(vocab, length, decode_tokens, seed):
+def generate_inputs(vocab, length, decode_tokens, seed, batch_size=1):
     # Generate on CPU once per (length, repetition), then reuse EXACT tensors
     # in full and native modes. Forced continuation avoids content-dependent
     # EOS termination and diverging generation lengths/identities.
     generator = torch.Generator(device='cpu')
     generator.manual_seed(int(seed))
-    prompt = torch.randint(0, vocab, (1, length), generator=generator, dtype=torch.long)
-    continuation = torch.randint(0, vocab, (1, decode_tokens), generator=generator, dtype=torch.long)
+    prompt = torch.randint(0, vocab, (batch_size, length), generator=generator, dtype=torch.long)
+    continuation = torch.randint(0, vocab, (batch_size, decode_tokens),
+                                 generator=generator, dtype=torch.long)
     return prompt.to('cuda:0'), continuation.to('cuda:0')
 
 
 @torch.inference_mode()
 def run_once(model, mode, ratio, length, decode_tokens, chunk_size,
-             prompt, continuation):
+             prompt, continuation, *, budget_length=None):
     from native_methods.duoattention.runner import make_mask
     from native_methods.duoattention.attention import NativeDuoAttention
     from common import kv_bytes_per_token
 
-    mask, sink, recent, plan = make_mask(model.config, ratio, mode, length)
+    mask, sink, recent, plan = make_mask(
+        model.config, ratio, mode, length if budget_length is None else budget_length)
     adapter = NativeDuoAttention(model, mask, sink_size=sink, recent_size=recent)
+    batch_size = prompt.shape[0]
 
     # Peak tracks model weights plus allocations made during this request,
     # NOT total physical device memory consumed by other applications.
@@ -125,7 +128,7 @@ def run_once(model, mode, ratio, length, decode_tokens, chunk_size,
             peak_total_allocated = torch.cuda.max_memory_allocated()
             peak_total_reserved = torch.cuda.max_memory_reserved()
             kv_after_decode = adapter.cache.breakdown()
-            theoretical_bytes = kv_bytes_per_token(model.config, dtype_bytes=2) * length
+            theoretical_bytes = kv_bytes_per_token(model.config, dtype_bytes=2) * length * batch_size
             decode_s = sum(decode_times)
             row = {
                 'length': length,
@@ -135,16 +138,16 @@ def run_once(model, mode, ratio, length, decode_tokens, chunk_size,
                 'streaming_head_groups': int(mask.size - mask.sum()),
                 'sink_tokens': sink,
                 'recent_tokens': recent,
-                'batch_size': 1,
+                'batch_size': batch_size,
                 'chunk_size': chunk_size,
                 'decode_steps': decode_tokens,
                 'ttft_s': ttft_s,
                 'tpot_ms': 1000.0 * decode_s / decode_tokens,
                 'decode_total_s': decode_s,
-                'decode_tokens_per_s': decode_tokens / decode_s,
+                'decode_tokens_per_s': batch_size * decode_tokens / decode_s,
                 'total_latency_s': ttft_s + decode_s,
-                'generated_tokens_per_s_including_prefill': (1 + decode_tokens) / (ttft_s + decode_s),
-                'prompt_tokens_per_s': length / ttft_s,
+                'generated_tokens_per_s_including_prefill': batch_size * (1 + decode_tokens) / (ttft_s + decode_s),
+                'prompt_tokens_per_s': batch_size * length / ttft_s,
                 'kv_cache_bytes_prefill': int(kv_after_prefill['kv_cache_bytes']),
                 'kv_cache_bytes_after_decode': int(kv_after_decode['kv_cache_bytes']),
                 'full_theoretical_kv_bytes_prefill': int(theoretical_bytes),
@@ -156,7 +159,7 @@ def run_once(model, mode, ratio, length, decode_tokens, chunk_size,
                 'peak_total_allocated_bytes': int(peak_total_allocated),
                 'peak_total_reserved_bytes': int(peak_total_reserved),
                 'model_loaded_allocated_bytes': int(baseline_allocated),
-                'note': 'Single request, synthetic tokens, fixed continuation, no serving engine',
+                'note': 'Unpadded static batch, synthetic tokens, fixed continuation, no serving engine',
             }
         return row
     finally:

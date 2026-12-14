@@ -1,8 +1,8 @@
 """Functional port of DuoAttention head-level *physical* dual KV caches.
 
 Works with Transformers 5.2.0 LlamaAttention.forward under the team's existing
-Python/PyTorch/CUDA environment. NOT the author's optimized kernel and not
-validated on the user's A100 yet. Inference only; one unpadded request at a time.
+Python/PyTorch/CUDA environment. Supports unpadded batches that share one
+sequence length and a common cache position across all requests.
 """
 from __future__ import annotations
 from contextlib import contextmanager
@@ -110,8 +110,6 @@ class NativeDuoAttention:
 
     def _forward(self, idx, module, hidden_states, position_embeddings, cache_position):
         from transformers.models.llama.modeling_llama import apply_rotary_pos_emb
-        if hidden_states.shape[0] != 1:
-            raise ValueError('Native adapter currently supports batch_size=1 only')
         if cache_position is None or position_embeddings is None:
             raise RuntimeError('Explicit cache_position and position_embeddings required')
         state = self.cache.layers[idx]
