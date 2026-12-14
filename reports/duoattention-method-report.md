@@ -122,7 +122,7 @@ Both budgets achieve physical compression close to their targets. Because worklo
 
 ## 5. TTFT and decode performance (functional port only)
 
-**Scope of the performance results:** All timing and throughput ratios in this section are relative to the matched Full Attention control in our functional PyTorch/Transformers adaptation. These within-implementation measurements are excluded from cross-method speed comparisons, rankings, and aggregate speedup claims in the final paper and slides.
+**Scope of the performance results:** All timing and throughput ratios in this section are relative to the matched Full Attention control in our functional PyTorch/Transformers adaptation, which is slower than stock Hugging Face in the reported benchmarks (Section 5.3). These within-implementation measurements are excluded from cross-method speed comparisons, rankings, and aggregate speedup claims in the final paper and slides.
 
 ### 5.1 Single-request benchmark (50% budget)
 
@@ -156,7 +156,7 @@ All 81 trials (9 context/batch combinations × 3 modes × 3 repeats) completed s
 
 ### 5.3 Performance limitations and cross-method comparability
 
-The Full Attention control uses the same functional cache implementation as Native. In `native_methods/duoattention/dual_cache.py` (the `_cat` helper, line 49), retrieval KV grows dynamically through `torch.cat((old, new), dim=-2).contiguous()` rather than being written into preallocated buffers. Each append with an existing cache copies historical KV into a new tensor. At long contexts, this creates additional memory traffic and allocation overhead, particularly for Full Attention, which retains all KV groups. Compressing KV reduces the history accessed by streaming attention and the amount of retrieval KV copied during cache growth; the relative timing contributions of these effects have not been measured.
+The Full Attention control uses the same functional cache implementation as Native. In `native_methods/duoattention/dual_cache.py` (the `_cat` helper, line 49), retrieval KV grows dynamically through `torch.cat((old, new), dim=-2).contiguous()` rather than being written into preallocated buffers. Each append with an existing cache copies historical KV into a new tensor. At long contexts, this creates additional memory traffic and allocation overhead, particularly for Full Attention, which retains all KV groups. The retrieval cache is concatenated once to form `all_k` and `all_v` in `attention.py` and again in `append_layer`; `_group_attention` also expands K and V across query heads with `repeat_interleave`. These are potential sources of additional overhead identified by code inspection, not by profiling. Compressing KV reduces the history accessed by streaming attention and the amount of retrieval KV copied during cache growth; the relative timing contributions of these effects have not been measured.
 
 At 128K, the matched Full control takes 75.647 s for TTFT and 254.94 ms per output token. The review cites the full-cache control in [PR #7](https://github.com/zcjhao/KVCompress-survey/pull/7), with the same model and GPU type, at approximately 33 s TTFT and 46 ms per output token. These timings illustrate the slower control in our functional port, but the implementations, protocols, and cloud environments differ. We do not use them as speedup denominators or to rank methods.
 
@@ -172,7 +172,7 @@ Reduced cache copying may therefore account for a substantial share of the measu
 5. **The 25% budget introduces a steep accuracy cost:** RULER scores fall to 42.60%, 35.05%, and 7.92% at 32K, 64K, and 128K, despite achieving roughly 75% physical KV compression.
 6. **Within-port throughput ratios increase with batching in the tested configurations:** the maximum measured ratios relative to the matched functional Full control are 1.946× at the 50% budget and 3.383× at the 25% budget, both at 32K and batch size 8.
 
-Taken together, these results quantify an **accuracy–KV storage trade-off**, alongside implementation-specific latency and throughput measurements. In this setup, the 50% budget provides a more balanced operating point for retrieval accuracy, while the 25% budget achieves greater physical compression at substantial accuracy cost. The timing results have the limited scope described in Section 5.3.
+Taken together, these results quantify an **accuracy–KV storage trade-off**, alongside implementation-specific latency and throughput measurements. In this setup, the 50% budget provides a more balanced operating point for retrieval accuracy, while the 25% budget achieves greater physical compression at substantial accuracy cost. The timing gains are measured against our functional port's own full-cache control, which is slower than stock Hugging Face in the reported benchmarks, and are excluded from cross-method speed comparisons (Section 5.3).
 
 ## 7. Reproduction and archived artifacts
 
@@ -254,7 +254,7 @@ Eight representative papers on long-context efficiency. Cache capacity refers to
 
 ## 10. Comparison with the original DuoAttention results
 
-Both our implementation and Xiao et al. show decoding gains relative to their respective controls. At batch size 1 and the 50% KV budget, our within-port decode throughput ratios rise from 1.16× at 32K to 1.71× at nominal 128K relative to our matched functional Full Attention control. The original paper reports up to 1.50× faster GQA decoding under its own optimized implementation and benchmark conditions. Dynamic KV copying in our functional port may substantially affect these ratios (Section 5.3), so they do not reproduce or validate the paper’s quantitative speedup claim.
+The measured decoding gains are in the same qualitative direction as those reported by Xiao et al., but our measurements use a different full-cache control that is slower than stock Hugging Face. At batch size 1 and the 50% KV budget, our within-port decode throughput ratios rise from 1.16× at 32K to 1.71× at nominal 128K relative to our matched functional Full Attention control. The original paper reports up to 1.50× faster GQA decoding under its own optimized implementation and benchmark conditions. Dynamic KV copying in our functional port may substantially affect these ratios (Section 5.3), so they do not reproduce or validate the paper’s quantitative speedup claim.
 
 Accuracy also differs substantially. In Appendix A.8, the authors report RULER changes of +0.69, −0.52, and +0.70 percentage points at 32K, 64K, and 128K relative to their own Full Attention baseline at the 50% budget. Our corresponding changes are −3.49, −5.38, and −10.00 points. Their RULER table uses Llama-3-8B-Instruct-Gradient-1048k, while our RULER runs use Llama-3.1-8B-Instruct and the project’s fixed splits. Appendix A.10 reports 38.91 for DuoAttention at 50% and 39.01 for Full Attention on Llama-3.1-8B-Instruct using LongBench, a different benchmark from our RULER evaluation.
 
