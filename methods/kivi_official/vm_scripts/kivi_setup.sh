@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -ex
+source ~/miniforge3/etc/profile.d/conda.sh
+conda create -yn kivi python=3.10 || true
+E=$HOME/miniforge3/envs/kivi
+cd ~; [ -d KIVI ] || git clone https://github.com/jy-yuan/KIVI.git
+cd KIVI
+$E/bin/pip install torch==2.4.1 --index-url https://download.pytorch.org/whl/cu124
+$E/bin/pip install https://github.com/Dao-AILab/flash-attention/releases/download/v2.6.3/flash_attn-2.6.3+cu123torch2.4cxx11abiFALSE-cp310-cp310-linux_x86_64.whl
+$E/bin/pip install -e .
+export CUDA_HOME=/usr/local/cuda-12.9 PATH=/usr/local/cuda-12.9/bin:/usr/bin:/bin:$E/bin CC=/usr/bin/gcc CXX=/usr/bin/g++-12 TORCH_CUDA_ARCH_LIST=8.0
+unset CFLAGS CXXFLAGS CPPFLAGS LDFLAGS NVCC_PREPEND_FLAGS
+cd quant && $E/bin/pip install -e . --no-build-isolation && cd ..
+$E/bin/python -c "import torch, flash_attn, kivi_gemv, transformers; print('KIVI_IMPORT_OK', torch.__version__, transformers.__version__)"
+echo KIVI_SETUP_DONE
