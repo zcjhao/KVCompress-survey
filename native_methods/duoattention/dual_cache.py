@@ -1,6 +1,6 @@
 """Physical, head-grouped KV storage for a Hugging Face Llama native-method runner.
 
-Inference only; batch=1. Retrieval KV is full history, streaming KV is
+Inference only. Retrieval KV is full history, streaming KV is
 (sink prefix, nonoverlapping recent suffix). Never store the dropped middle.
 """
 from __future__ import annotations

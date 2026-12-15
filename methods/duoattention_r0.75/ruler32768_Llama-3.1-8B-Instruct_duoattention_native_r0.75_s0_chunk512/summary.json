@@ -1,0 +1,70 @@
+{
+  "run": "ruler32768_Llama-3.1-8B-Instruct_duoattention_native_r0.75_s0_chunk512",
+  "implementation": "physical_dual_kv_cache_functional_port",
+  "official_kernel_equivalence": false,
+  "config": {
+    "mode": "native",
+    "model": "meta-llama/Llama-3.1-8B-Instruct",
+    "compression_ratio": 0.75,
+    "context_length": 32768,
+    "per_task": 50,
+    "seed": 0,
+    "chunk_size": 512,
+    "out": "/workspace/duoattention-25pct",
+    "smoke": false
+  },
+  "press": "<native_methods.duoattention.attention.NativeDuoAttention object at 0x73f724c049d0>",
+  "dataset": {
+    "repo": "Jhc6880/ruler-long",
+    "revision": "deda02ec4c98e4cd6197f4738b03a1070767abf1",
+    "config": "32768",
+    "split_file": "splits/ruler32768_s0.json"
+  },
+  "n_samples": 650,
+  "accuracy": 42.6,
+  "accuracy_per_task": {
+    "cwe": 0.0,
+    "fwe": 84.67,
+    "niah_multikey_1": 32.0,
+    "niah_multikey_2": 0.0,
+    "niah_multikey_3": 0.0,
+    "niah_multiquery": 46.5,
+    "niah_multivalue": 47.0,
+    "niah_single_1": 32.0,
+    "niah_single_2": 94.0,
+    "niah_single_3": 96.0,
+    "qa_1": 32.0,
+    "qa_2": 34.0,
+    "vt": 55.6
+  },
+  "mean": {
+    "context_tokens": 32096.250769,
+    "output_tokens": 31.641538,
+    "kv_cache_tokens": 32096.250769,
+    "kv_cache_bytes": 1040768664.024615,
+    "physical_retained_ratio": 0.247401,
+    "physical_compression_ratio": 0.752599,
+    "prefill_s": 5.227002,
+    "ttft_s": 5.291146,
+    "tpot_ms": 60.882635,
+    "latency_s": 7.161701,
+    "energy_j": 2185.515783
+  },
+  "peak_memory_gb": 17.594,
+  "kv_bytes_per_token_uncompressed": 131072,
+  "compute_hours": 1.293,
+  "gpu_hours_logged": 1.308,
+  "env": {
+    "gpu": "NVIDIA A100-SXM4-80GB",
+    "gpu_count": 1,
+    "gpu_memory_gb": 85.1,
+    "driver": "595.112.07",
+    "cuda": "13.0",
+    "python": "3.11.18",
+    "torch": "2.14.1+cu130",
+    "transformers": "5.2.0",
+    "kvpress": "0.5.5",
+    "pandas": "2.3.3",
+    "git_commit": "1356b5c"
+  }
+}

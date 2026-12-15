@@ -1,0 +1,99 @@
+{
+  "plan": {
+    "method": "aggregate decode tokens per second during fixed continuation forwards",
+    "relative_gain": "median of per-repetition native/full throughput ratios",
+    "chunk_size": 512,
+    "decode_tokens": 128,
+    "repeats": 3,
+    "seed": 20261101,
+    "warmup_prompt_tokens": 512,
+    "modes": [
+      {
+        "mode": "full",
+        "compression_ratio": 0.0
+      },
+      {
+        "mode": "native",
+        "compression_ratio": 0.5
+      },
+      {
+        "mode": "native",
+        "compression_ratio": 0.75
+      }
+    ],
+    "cells": [
+      {
+        "context_tokens": 32768,
+        "batch_size": 1,
+        "prompt_tokens": 32768
+      },
+      {
+        "context_tokens": 32768,
+        "batch_size": 2,
+        "prompt_tokens": 32768
+      },
+      {
+        "context_tokens": 32768,
+        "batch_size": 4,
+        "prompt_tokens": 32768
+      },
+      {
+        "context_tokens": 32768,
+        "batch_size": 8,
+        "prompt_tokens": 32768
+      },
+      {
+        "context_tokens": 65536,
+        "batch_size": 1,
+        "prompt_tokens": 65536
+      },
+      {
+        "context_tokens": 65536,
+        "batch_size": 2,
+        "prompt_tokens": 65536
+      },
+      {
+        "context_tokens": 65536,
+        "batch_size": 4,
+        "prompt_tokens": 65536
+      },
+      {
+        "context_tokens": 131072,
+        "batch_size": 1,
+        "prompt_tokens": 130944
+      },
+      {
+        "context_tokens": 131072,
+        "batch_size": 2,
+        "prompt_tokens": 130944
+      }
+    ]
+  },
+  "model": "meta-llama/Llama-3.1-8B-Instruct",
+  "env": {
+    "gpu": "NVIDIA A100-SXM4-80GB",
+    "gpu_count": 1,
+    "gpu_memory_gb": 85.1,
+    "driver": "595.112.07",
+    "cuda": "13.0",
+    "python": "3.11.18",
+    "torch": "2.14.1+cu130",
+    "transformers": "5.2.0",
+    "kvpress": "0.5.5",
+    "pandas": "2.3.3",
+    "git_commit": "1356b5c"
+  },
+  "allocator_config": "expandable_segments:True",
+  "source_sha256": {
+    "native_methods/duoattention/bench_throughput.py": "010373412cae2dde5d65eb93a1c214b85e228372b563d0f2117459da1497ca02",
+    "native_methods/duoattention/bench_performance.py": "fe5c5c2a04736b6e591cf9e992c38b64c6084fe0794029b7343494fdc33e9f26",
+    "native_methods/duoattention/attention.py": "53cd930cff9b50f7d851dcc149665bd3c440afeb8e918bec3b3df71107de8bae",
+    "native_methods/duoattention/dual_cache.py": "ed07f248a1d597d69ebad87c315af598ae0263bb9970b6986b7d38d0aa09e455",
+    "native_methods/duoattention/runner.py": "d3bf2a68d031651fbe8f471162d76a8bf275efffd637840beec11432a08e046f",
+    "scripts/common.py": "7725db9279c28e5fb3ccee59a58d6c2878678af7dc7a4d23e6547a562f49ef47",
+    "scripts/presses/duoattention_utils.py": "44af9f933801541ca2d6c57ff1107691285c7de3c31ce2e6090ca13c1f195e00",
+    "configs/duoattention.json": "4d467b7fb19e1107ab9e1c9f542735d32ede1ff59d61b6b05841a8df2f0f9eee",
+    "assets/duoattention_pattern/full_attention_heads.tsv": "042e0c23e89278525928bf45b6eba3200d9bf4a65231cd469d69eb9b98c61218",
+    "assets/duoattention_pattern/config.json": "b0babbb22b381c625cb17808a9d8bb567e9beed4a0f9cdb09e4ff7a86a922898"
+  }
+}
