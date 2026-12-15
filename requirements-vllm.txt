@@ -1,0 +1,6 @@
+# vLLM environment for scripts/vllm_ruler.py and scripts/vllm_throughput.py (issue #6).
+# Kept separate from requirements.txt: vLLM pins its own torch and transformers, which differ from
+# the kvpress harness's. setup_vllm.sh writes the resolved versions to requirements-vllm.lock.txt.
+vllm
+datasets>=2.21.0
+nvidia-ml-py>=12.0
