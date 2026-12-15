@@ -4,3 +4,4 @@ __pycache__/
 results/
 hf_cache/
 .env
+.venv-vllm/
