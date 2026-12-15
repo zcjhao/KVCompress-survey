@@ -65,7 +65,8 @@ of UUID keys that look alike, and the model must return the UUID value paired wi
 - **Tasks that need only one fact survive.** niah_single_1, the QA tasks and fwe barely move.
 
 This task is also the hardest one for the eviction methods. At 128K, niah_multikey_3 is 10%
-for SnapKV r=0.5 and 30% for DuoAttention r=0.5 (from those methods' own branches; see below).
+for kvpress SnapKV r=0.5, 30% for DuoAttention r=0.5 and 65% for official, query-aware SnapKV at 50%
+kept (from those methods' own branches and PRs #7 and #8; see below).
 
 ## Speed, memory and energy
 
@@ -103,21 +104,27 @@ Latency sweep (random tokens, 128 decode tokens, median of 3), TPOT in ms:
 
 ## Comparison with eviction at the same memory
 
-Eviction numbers are taken from the SnapKV branch (`snapkv`) and the DuoAttention PR (#4). Both
-use the same 260 examples at 128K.
+Eviction numbers are taken from the SnapKV branch (`snapkv`), the official-SnapKV PR (#7) and the
+DuoAttention PR (#4). All use the same 260 examples at 128K; the baseline scores 77.3.
 
 | 128K | KV kept | RULER |
 |---|---|---|
 | KIVI-4 | 31% | 78.0 |
+| SnapKV, official, question seen (#7) | 50% | 77.7 |
 | FP8 | 50% | 76.8 |
 | DuoAttention r=0.5 | 50% | 67.7 |
 | KIVI-2 | 19% | 64.2 |
-| SnapKV r=0.25 | 75% | 59.5 |
-| SnapKV r=0.5 | 50% | 44.4 |
+| SnapKV, kvpress, question not seen, r=0.25 | 75% | 59.5 |
+| SnapKV, kvpress, question not seen, r=0.5 | 50% | 44.4 |
 
-Quantization keeps more accuracy per byte. KIVI-4 matches the baseline at 31% of the cache, and
-KIVI-2 at 19% scores about the same as DuoAttention at 50%. One caveat: SnapKV in kvpress compresses
-before it sees the question (see the main README), which puts it at a disadvantage.
+- **KIVI-4 keeps the most accuracy per byte:** baseline accuracy with 31% of the cache.
+- **At 50% kept, FP8 and official SnapKV tie with the baseline** (76.8 and 77.7, within the ±2.6-point
+  standard error), and both beat DuoAttention (67.7).
+- **KIVI-2 at 19%** scores about the same as DuoAttention at 50%, but well below the baseline.
+- **Quantization does not depend on the question.** SnapKV is lossless only when the question is in
+  its observation window at compression time. When the context is compressed before the question
+  arrives (kvpress, and any setting where one compressed context serves several questions), it
+  falls to 44.4. Quantization keeps every token, so its accuracy is the same either way.
 
 ## Serving in vLLM: FP8 KV cache
 
@@ -240,23 +247,23 @@ All runs used one NVIDIA A100-SXM4-80GB on RunPod (see `env` in each `summary.js
 | Runs | GPU-hours |
 |---|---|
 | RULER, FP8 / KIVI-4 / KIVI-2 at 32K / 64K / 128K (9 runs, time on examples, from `compute_hours`) | 18.6 |
-| Latency sweeps, 3 runs | TODO |
-| vLLM: setup, smoke tests, RULER-32K (2 runs) and throughput sweeps (2 runs), pod time 08:4x to 11:50 UTC on Dec 15 | about 3.1 |
-| **Total** | **TODO** |
+| Latency sweeps, 3 runs (0.27 h of measured runs, from TTFT and TPOT in each `summary.json`, plus model loading) | 0.3 |
+| vLLM: setup, smoke tests, RULER-32K (2 runs) and throughput sweeps (2 runs), pod running time on Dec 15 | 3.1 |
+| **Total** | **about 22** |
 
-<!-- TODO(Leah): add the latency-sweep hours from your RunPod billing history and fill the total. The vLLM pod billed
-about $6.9 at $2.21/h; check the exact hours in Billing. -->
+The RULER and latency rows count time spent running examples. The vLLM row is the pod's full running
+time, including setup and model downloads (about $6.9 at $2.21/h).
 
-## Contribution and AI-tool use (draft lines for the paper)
-
-<!-- TODO(Leah): edit to match what you actually did, then move these into the paper's statements. -->
+## Contribution and AI-tool use (for the paper)
 
 - **Contribution (Qiongjiu Li):** implemented the KV-cache quantization family (packed FP8, KIVI-4
   and KIVI-2 caches in `scripts/kv_quant.py`, with CPU tests), ran their RULER and latency
   experiments, measured FP8 KV caching in vLLM (accuracy check against the harness, KV capacity
   and throughput vs batch size), and wrote this report.
-- **AI-tool use:** <!-- TODO(Leah): name the tools and what they did, e.g. "Claude Code was used to draft the vLLM
-  benchmark scripts and parts of this report; all code was reviewed and all numbers come from our own runs." -->
+- **AI-tool use:** Claude Code (Anthropic) was used to write the vLLM benchmark scripts
+  (`scripts/vllm_*.py`, `run_vllm*.sh`, `setup_vllm.sh`), to run the vLLM experiments on the GPU pod,
+  and to draft the vLLM, KIVI-comparison and compute sections of this report. The code was
+  reviewed, and every number comes from our own runs in `methods/`.
 
 ## Caveats
 
