@@ -121,8 +121,8 @@ DuoAttention PR (#4). All use the same 260 examples at 128K; the baseline scores
 - **At 50% kept, FP8 and official SnapKV tie with the baseline** (76.8 and 77.7, within the ±2.6-point
   standard error), and both beat DuoAttention (67.7).
 - **KIVI-2 at 19%** scores about the same as DuoAttention at 50%, but well below the baseline.
-- **Quantization does not depend on the question.** SnapKV is lossless only when the question is in
-  its observation window at compression time. When the context is compressed before the question
+- **Quantization does not depend on the question.** SnapKV matches the baseline only when the question is
+  in its observation window at compression time. When the context is compressed before the question
   arrives (kvpress, and any setting where one compressed context serves several questions), it
   falls to 44.4. Quantization keeps every token, so its accuracy is the same either way.
 
@@ -161,8 +161,9 @@ and its kernels differ.
 
 ### Memory: FP8 doubles what fits; it does not lower peak memory
 
-vLLM reserves 90% of the GPU at start-up (70.7 GB in use for both caches) and fills what is left
-after the 15 GB of weights with KV-cache blocks. FP8 halves the bytes per token, so the same pool
+vLLM reserves 90% of the GPU at start-up (75.9 GB in use for both caches) and fills what is left
+after the 16 GB of weights with KV-cache blocks. All sizes here are decimal GB (10^9 bytes), as in
+the rest of the report; `gpu_memory_used_gb` in `summary.json` is in GiB (70.7). FP8 halves the bytes per token, so the same pool
 holds twice as many tokens:
 
 | KV cache | Bytes per token | Pool (tokens) | Pool (GB) | Requests that fit at once: 32K / 64K / 128K |
@@ -170,11 +171,18 @@ holds twice as many tokens:
 | BF16 | 128 KiB | 446,976 | 58.6 | 13.6 / 6.8 / 3.4 |
 | FP8 | 64 KiB | 879,616 | 57.7 | 26.7 / 13.4 / 6.7 |
 
-### Throughput: FP8 speeds up decoding, but long-context requests are dominated by prefill
+### Throughput: FP8 + FlashInfer decodes faster, but long-context requests are dominated by prefill
 
 B requests of L random tokens, submitted together, 128 output tokens each. Decode tok/s is
 B × 127 output tokens divided by the time after prefill (the full run's time minus a separate
 prefill-only run). \* = more requests than fit in the KV pool at once, so vLLM runs them in waves.
+
+What the decode column measures: vLLM prefills the requests one after another (chunked prefill,
+`max_num_batched_tokens=8192`), so in the full run the first requests are already decoding while
+later ones still prefill, and in the \* rows the time also includes queueing. The column is therefore
+the extra time beyond a prefill-only run, not the speed of a batch with all B requests decoding
+together. Each point is a single trial (`repeats=1`); prefill time is linear in batch size to within
+about 0.2% (32.2 / 64.3 / 128.7 / 257.5 s at 128K, B = 1 to 8), so the difference is stable.
 
 | Context | Batch | End-to-end output tok/s, BF16 | FP8 | FP8 / BF16 | Decode tok/s, BF16 | FP8 | FP8 / BF16 |
 |---|---|---|---|---|---|---|---|
@@ -197,21 +205,22 @@ All batch sizes (1, 2, 4, 8, 16, 32 at 32K) are in `methods/vllm/vllm_throughput
 - **End-to-end throughput does not change (0.95× to 1.05×).** With 32K to 128K prompts and 128
   output tokens, prefill takes two-thirds of the time at 32K and batch 1, and 90% to 97% at 128K. Prefill is compute-bound: it doesn't
   depend on how the cache is stored. FP8 prefill is even 5% to 8% slower (FlashInfer vs
-  FlashAttention-2). Energy per output token is the same within 4%.
-- **Decoding is up to 3.5× faster with FP8**, for two reasons that show up separately in the table:
-  - **Fewer bytes to read.** At batch 1, where both caches fit easily, FP8 decodes 1.1× faster at
-    32K and 1.3× at 128K. Each decode step reads the whole cache, and at 128K the BF16 cache
-    (17 GB) is larger than the weights (16 GB).
-  - **More requests at once.** BF16 decode throughput stops growing, and even drops, once the batch
-    exceeds what fits (32K from B = 16, 64K from B = 8, 128K from B = 4), because vLLM runs the
-    requests in waves. FP8 keeps scaling to about twice that batch. This is where the 2.3× to 3.5×
-    comes from.
-- **So FP8 pays off for decode-heavy serving, not for long-prompt, short-answer jobs like RULER.**
+  FlashAttention-2); this is the FP8 overhead on A100, which has no FP8 compute, that the reviewer
+  told us to expect. Energy per output token is the same within 4%.
+- **Decoding is up to 3.5× faster for FP8 + FlashInfer than for BF16 + FlashAttention-2.** The two
+  caches ran different attention kernels, so this compares two configurations, not FP8 alone: the
+  data can't separate fewer bytes read from the kernel.
+  - **At batch 1**, where both caches fit easily, FP8 + FlashInfer decodes 1.1× faster at 32K and
+    1.3× at 128K. Fewer bytes per step would explain this (at 128K the BF16 cache, 17 GB, is larger
+    than the weights, 16 GB), but so could the kernel.
+  - **Capacity is visible at 32K and 64K.** There BF16 decode throughput stops growing, and even
+    drops, once the batch exceeds what fits (32K from B = 16, 64K from B = 8), because vLLM runs the
+    requests in waves, while FP8 keeps scaling to about twice that batch.
+  - **At 128K the gap opens before the BF16 pool is full.** BF16 does not scale from B = 1 to B = 2
+    (47.5 → 47.9 tok/s) although both requests fit, and FP8 is already 1.9× ahead at B = 2. So a
+    large part of the 3.5× at B = 8 is there before capacity matters.
+- **So FP8 (here with FlashInfer) pays off for decode-heavy serving, not for long-prompt, short-answer jobs like RULER.**
   The end-to-end gain approaches the decode gain only when outputs are long compared with prompts.
-- **Caveat on kernels.** The two caches ran different attention kernels, so part of the decode gap
-  may come from FlashInfer rather than from FP8 itself. The capacity effect (twice the pool, and
-  BF16 plateauing exactly where its pool fills) does not depend on the kernel.
-
 ## Comparison with the KIVI paper
 
 KIVI (Liu et al., ICML 2024) claims that 2-bit KIVI keeps "almost the same quality" on Llama,
@@ -234,8 +243,8 @@ larger batches and 2.35× to 3.47× higher throughput.
   values, plus the larger batch that the memory saving allows. Our PyTorch KIVI cache has no fused
   kernel (it decodes 5× slower than BF16 at 128K), and vLLM has no int2/int4 cache, so we tested the
   same mechanism with FP8's 2× smaller cache. It holds: twice the requests fit, and decoding is up to
-  3.5× faster at 128K. But on long-prompt, short-answer requests, end-to-end throughput does not
-  change, because prefill dominates. The paper's 2.35× to 3.47× was measured on workloads with
+  3.5× faster at 128K (FP8 + FlashInfer vs BF16 + FlashAttention-2; see the kernel note above).
+  But on long-prompt, short-answer requests, end-to-end throughput does not change, because prefill dominates. The paper's 2.35× to 3.47× was measured on workloads with
   shorter prompts and longer generations, where decoding dominates. KIVI-2's 5.3× smaller cache would
   fit about 2.6× more requests than FP8; the end-to-end gain would still be bounded by prefill on
   workloads like ours.
