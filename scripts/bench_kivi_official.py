@@ -1,10 +1,11 @@
+# Usage: see scripts/run_kivi_official.sh. Results: methods/kivi_official/.
 # Adapted from KIVI's mem_spd_test.py (upstream file left unmodified).
 # Long-context benchmark: prefill time, decode ms/token, peak GPU memory, KV cache bytes.
 # Prefill runs the decoder stack (model.model) and applies lm_head to the LAST position only, so the
 # [seq x vocab] logits tensor (32 GB fp32 at 128K) does not dominate memory; same for all configs.
 import argparse, json, os, sys, time
 import torch
-sys.path.insert(0, os.path.expanduser("~/KIVI"))
+sys.path.insert(0, os.environ.get("KIVI_DIR", os.path.expanduser("~/KIVI")))  # official KIVI checkout (setup_kivi_official.sh)
 from transformers import LlamaConfig, AutoTokenizer, LlamaForCausalLM
 
 p = argparse.ArgumentParser()
