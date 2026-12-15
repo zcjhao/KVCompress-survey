@@ -1,0 +1,118 @@
+{
+  "config": {
+    "model": "meta-llama/Llama-3.1-8B-Instruct",
+    "lengths": [
+      32768,
+      65536,
+      131072
+    ],
+    "sparsities": [
+      0.0,
+      0.5
+    ],
+    "batch_sizes": [
+      1
+    ],
+    "prefilling_chunk_size": 32000,
+    "seed": 42,
+    "prefill_timing": "mean of 10 runs after 3 warm-up",
+    "decode_timing": "mean of 100 steps after 50 warm-up",
+    "prompt": "\"a\\n\\n\" * max_length, cut to max_length-1 tokens",
+    "command": "python eval/efficiency/benchmark_static.py --model_name models/Llama-3.1-8B-Instruct --max_length L --attn_load_dir <pattern> --output_dir <out> --seed 42 --sparsity S --prefilling_chunk_size 32000"
+  },
+  "implementation": "official DuoAttention (mit-han-lab/duo-attention@fe93c31), eval/efficiency/benchmark_static.py as in scripts/efficiency.sh, static KV cache; sparsity 0 = all heads full (control), 0.5 = half the KV heads streaming",
+  "duoattention": {
+    "attn_pattern": "attn_patterns/Meta-Llama-3.1-8B-Instruct/lr=0.02-reg=0.05-ctx=1000_128000-multi_passkey10",
+    "sink_size": 128,
+    "recent_size": 256,
+    "block_sparse_attention_commit": "49d6c39e4dc0303442cda3bb758b3925d4399c49"
+  },
+  "gpu": "NVIDIA A100-SXM4-80GB",
+  "units": "GB = 1e9 bytes (converted from the script's MiB); ttft_s = prefill time",
+  "results": [
+    {
+      "batch_size": 1,
+      "length": 32768,
+      "mode": "full",
+      "sparsity": 0.0,
+      "ttft_s": 3.3434227,
+      "tpot_ms": 30.5593,
+      "decode_tokens_per_s": 32.72326264017828,
+      "kv_cache_gb": 4.2954915840000005,
+      "peak_memory_gb": 24.1695652315136,
+      "peak_memory_prefill_gb": 24.1695652315136,
+      "peak_memory_decode_gb": 20.365775365734404,
+      "raw": "raw/ctx32768_sparsity0/benchmark_result.txt"
+    },
+    {
+      "batch_size": 1,
+      "length": 32768,
+      "mode": "duoattention",
+      "sparsity": 0.5,
+      "ttft_s": 3.3260918,
+      "tpot_ms": 36.2492,
+      "decode_tokens_per_s": 27.586815709036337,
+      "kv_cache_gb": 2.172911616,
+      "peak_memory_gb": 22.0469852635136,
+      "peak_memory_prefill_gb": 22.0469852635136,
+      "peak_memory_decode_gb": 18.2444324028416,
+      "raw": "raw/ctx32768_sparsity0.5/benchmark_result.txt"
+    },
+    {
+      "batch_size": 1,
+      "length": 65536,
+      "mode": "full",
+      "sparsity": 0.0,
+      "ttft_s": 9.3323805,
+      "tpot_ms": 30.2614,
+      "decode_tokens_per_s": 33.045397767452926,
+      "kv_cache_gb": 8.59045888,
+      "peak_memory_gb": 28.465313297203203,
+      "peak_memory_prefill_gb": 28.465313297203203,
+      "peak_memory_decode_gb": 24.6612505919488,
+      "raw": "raw/ctx65536_sparsity0/benchmark_result.txt"
+    },
+    {
+      "batch_size": 1,
+      "length": 65536,
+      "mode": "duoattention",
+      "sparsity": 0.5,
+      "ttft_s": 8.048892200000001,
+      "tpot_ms": 35.326,
+      "decode_tokens_per_s": 28.3077619883372,
+      "kv_cache_gb": 4.320395264,
+      "peak_memory_gb": 24.195249681203205,
+      "peak_memory_prefill_gb": 24.195249681203205,
+      "peak_memory_decode_gb": 20.3924403388416,
+      "raw": "raw/ctx65536_sparsity0.5/benchmark_result.txt"
+    },
+    {
+      "batch_size": 1,
+      "length": 131072,
+      "mode": "full",
+      "sparsity": 0.0,
+      "ttft_s": 29.676,
+      "tpot_ms": 30.4487,
+      "decode_tokens_per_s": 32.8421246227261,
+      "kv_cache_gb": 17.180393472000002,
+      "peak_memory_gb": 37.056296465203204,
+      "peak_memory_prefill_gb": 37.056296465203204,
+      "peak_memory_decode_gb": 33.2522337599488,
+      "raw": "raw/ctx131072_sparsity0/benchmark_result.txt"
+    },
+    {
+      "batch_size": 1,
+      "length": 131072,
+      "mode": "duoattention",
+      "sparsity": 0.5,
+      "ttft_s": 21.644315600000002,
+      "tpot_ms": 34.9725,
+      "decode_tokens_per_s": 28.593895203374082,
+      "kv_cache_gb": 8.615362560000001,
+      "peak_memory_gb": 28.491265553203203,
+      "peak_memory_prefill_gb": 28.491265553203203,
+      "peak_memory_decode_gb": 24.6884274798592,
+      "raw": "raw/ctx131072_sparsity0.5/benchmark_result.txt"
+    }
+  ]
+}

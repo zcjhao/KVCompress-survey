@@ -1,0 +1,9 @@
+Average generation time: 30.2614 ms
+Peak generation memory usage: 23518.8013 MB
+Average context time: 9332.3805 ms
+Peak context memory usage: 27146.6382 MB
+Model name: models/Llama-3.1-8B-Instruct
+Context length: 65536
+Sparsity: 0.0
+Prefilling chunk size: 32000
+KV cache memory usage: 8192.5000 MB
