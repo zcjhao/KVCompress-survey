@@ -1,0 +1,189 @@
+{
+  "config": {
+    "model": "meta-llama/Llama-3.1-8B-Instruct",
+    "lengths": [
+      32768,
+      65536,
+      131072
+    ],
+    "ratios": [
+      0.25,
+      0.5,
+      0.75
+    ],
+    "batch_sizes": [
+      1
+    ],
+    "decode_tokens": 128,
+    "repeats": 3,
+    "seed": 0,
+    "out": "/home/jhc/KVCompress-survey/results"
+  },
+  "implementation": "official SnapKV selection (FasterDecoding/SnapKV@e216ddc) ported to Transformers 5.2; scores averaged over each GQA group so the cache keeps 8 KV heads",
+  "snapkv": {
+    "window_size": 32,
+    "kernel_size": 5,
+    "pooling": "avgpool"
+  },
+  "weights_gb": 16.06,
+  "kv_bytes_per_token_uncompressed": 131072,
+  "results": [
+    {
+      "batch_size": 1,
+      "length": 32768,
+      "mode": "full",
+      "compression_ratio": 0.0,
+      "kept_tokens": 32768,
+      "ttft_s": 3.6794079489999376,
+      "tpot_ms": 33.29324660937516,
+      "decode_tokens_per_s": 30.03612149132991,
+      "kv_cache_gb": 4.294967296,
+      "peak_memory_gb": 24.273626112
+    },
+    {
+      "batch_size": 1,
+      "length": 32768,
+      "mode": "snapkv",
+      "compression_ratio": 0.25,
+      "kept_tokens": 24576,
+      "ttft_s": 3.7559072390000665,
+      "tpot_ms": 33.31027252343777,
+      "decode_tokens_per_s": 30.020769097472265,
+      "kv_cache_gb": 3.221225472,
+      "peak_memory_gb": 23.199884288
+    },
+    {
+      "batch_size": 1,
+      "length": 32768,
+      "mode": "snapkv",
+      "compression_ratio": 0.5,
+      "kept_tokens": 16384,
+      "ttft_s": 3.745990308000046,
+      "tpot_ms": 34.06527222656219,
+      "decode_tokens_per_s": 29.355409032083294,
+      "kv_cache_gb": 2.147483648,
+      "peak_memory_gb": 22.126142464
+    },
+    {
+      "batch_size": 1,
+      "length": 32768,
+      "mode": "snapkv",
+      "compression_ratio": 0.75,
+      "kept_tokens": 8192,
+      "ttft_s": 3.735770543000058,
+      "tpot_ms": 33.02104870312483,
+      "decode_tokens_per_s": 30.28371415428028,
+      "kv_cache_gb": 1.073741824,
+      "peak_memory_gb": 21.05240064
+    },
+    {
+      "batch_size": 1,
+      "length": 65536,
+      "mode": "full",
+      "compression_ratio": 0.0,
+      "kept_tokens": 65536,
+      "ttft_s": 10.316976695999983,
+      "tpot_ms": 32.78799002343735,
+      "decode_tokens_per_s": 30.49897231532597,
+      "kv_cache_gb": 8.589934592,
+      "peak_memory_gb": 32.478209024
+    },
+    {
+      "batch_size": 1,
+      "length": 65536,
+      "mode": "snapkv",
+      "compression_ratio": 0.25,
+      "kept_tokens": 49152,
+      "ttft_s": 10.462343525000051,
+      "tpot_ms": 33.02462403124995,
+      "decode_tokens_per_s": 30.28043556389129,
+      "kv_cache_gb": 6.442450944,
+      "peak_memory_gb": 30.330725376
+    },
+    {
+      "batch_size": 1,
+      "length": 65536,
+      "mode": "snapkv",
+      "compression_ratio": 0.5,
+      "kept_tokens": 32768,
+      "ttft_s": 10.438166500999955,
+      "tpot_ms": 32.9876626093748,
+      "decode_tokens_per_s": 30.314363640781533,
+      "kv_cache_gb": 4.294967296,
+      "peak_memory_gb": 28.183241728
+    },
+    {
+      "batch_size": 1,
+      "length": 65536,
+      "mode": "snapkv",
+      "compression_ratio": 0.75,
+      "kept_tokens": 16384,
+      "ttft_s": 10.411225287999969,
+      "tpot_ms": 33.07467189843827,
+      "decode_tokens_per_s": 30.234615873762255,
+      "kv_cache_gb": 2.147483648,
+      "peak_memory_gb": 26.03575808
+    },
+    {
+      "batch_size": 1,
+      "length": 131072,
+      "mode": "full",
+      "compression_ratio": 0.0,
+      "kept_tokens": 131072,
+      "ttft_s": 33.0348547640001,
+      "tpot_ms": 46.012246156250214,
+      "decode_tokens_per_s": 21.73334456666515,
+      "kv_cache_gb": 17.179869184,
+      "peak_memory_gb": 48.887374848
+    },
+    {
+      "batch_size": 1,
+      "length": 131072,
+      "mode": "snapkv",
+      "compression_ratio": 0.25,
+      "kept_tokens": 98304,
+      "ttft_s": 33.397091247999924,
+      "tpot_ms": 38.426624124999975,
+      "decode_tokens_per_s": 26.02362353630253,
+      "kv_cache_gb": 12.884901888,
+      "peak_memory_gb": 44.592407552
+    },
+    {
+      "batch_size": 1,
+      "length": 131072,
+      "mode": "snapkv",
+      "compression_ratio": 0.5,
+      "kept_tokens": 65536,
+      "ttft_s": 33.389981803999945,
+      "tpot_ms": 33.324932820312014,
+      "decode_tokens_per_s": 30.0075623675522,
+      "kv_cache_gb": 8.589934592,
+      "peak_memory_gb": 40.297440256
+    },
+    {
+      "batch_size": 1,
+      "length": 131072,
+      "mode": "snapkv",
+      "compression_ratio": 0.75,
+      "kept_tokens": 32768,
+      "ttft_s": 33.345378539999956,
+      "tpot_ms": 33.26592830468833,
+      "decode_tokens_per_s": 30.060787447169034,
+      "kv_cache_gb": 4.294967296,
+      "peak_memory_gb": 36.00247296
+    }
+  ],
+  "env": {
+    "gpu": "NVIDIA A100-SXM4-80GB",
+    "gpu_count": 1,
+    "gpu_memory_gb": 85.1,
+    "driver": "580.178.04",
+    "cuda": "13.0",
+    "python": "3.11.18",
+    "torch": "2.14.1+cu130",
+    "transformers": "5.2.0",
+    "kvpress": "0.5.5",
+    "pandas": "2.3.3",
+    "git_commit": "1356b5c"
+  }
+}
