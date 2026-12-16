@@ -24,7 +24,7 @@ for M in fp16 kivi4 kivi2; do for B in $BS; do
   if [ "$(tail -n 3 $O/kivi/$M.jsonl | grep -c '"OOM"')" = 3 ]; then break; fi
 done; done
 
-# SnapKV: full-cache control and 75%, 50%, 25% kept (as in the #7 latency run), official selection code in the harness env
-.venv/bin/python scripts/bench_snapkv_official.py --model $MODEL --lengths 32768 65536 131072 --ratios 0.25 0.5 0.75 \
+# SnapKV: full-cache control and 75%, 50%, 25%, 10% kept (the #7 latency grid plus the 10% budget from the kvpress accuracy runs), official selection code in the harness env
+.venv/bin/python scripts/bench_snapkv_official.py --model $MODEL --lengths 32768 65536 131072 --ratios 0.25 0.5 0.75 0.9 \
   --batch-sizes $BS --decode-tokens 64 --repeats 1 --out $O/snapkv > $O/snapkv/run.log 2>&1
 echo "ALL_DONE $(date -u +%FT%TZ)"

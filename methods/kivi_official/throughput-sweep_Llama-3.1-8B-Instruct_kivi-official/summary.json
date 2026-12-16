@@ -1,0 +1,406 @@
+{
+  "model": "meta-llama/Llama-3.1-8B-Instruct",
+  "gpu": "1x A100-SXM4-80GB (GCP Spot, us-east5-a)",
+  "units": "GB = 1e9 bytes; ttft_s = prefill of the whole batch; tpot_ms = ms per decode step; decode_tokens_per_s = batch_size * 1000 / tpot_ms",
+  "prefill_mode": "batched",
+  "implementation": "jy-yuan/KIVI@876b4d2 LlamaForCausalLM_KIVI (group 32, residual 128), scripts/bench_kivi_official.py",
+  "batch_sizes": [
+    1,
+    2,
+    4,
+    8,
+    16
+  ],
+  "results": [
+    {
+      "config": "full",
+      "length": "32K",
+      "prompt_len": 32768,
+      "batch_size": 1,
+      "ttft_s": 3.5598795200003224,
+      "tpot_ms": 39.82598551561978,
+      "decode_tokens_per_s": 25.109234261329185,
+      "kv_cache_gb": 4.305453056,
+      "peak_memory_gb": 24.680793088
+    },
+    {
+      "config": "full",
+      "length": "64K",
+      "prompt_len": 65536,
+      "batch_size": 1,
+      "ttft_s": 9.651269757999216,
+      "tpot_ms": 47.76274540621728,
+      "decode_tokens_per_s": 20.936819931415208,
+      "kv_cache_gb": 8.600420352,
+      "peak_memory_gb": 33.27097344
+    },
+    {
+      "config": "full",
+      "length": "128K",
+      "prompt_len": 131072,
+      "batch_size": 1,
+      "ttft_s": 30.37394097700053,
+      "tpot_ms": 80.67991303130384,
+      "decode_tokens_per_s": 12.394658873913258,
+      "kv_cache_gb": 17.190354944000003,
+      "peak_memory_gb": 50.451366912000005
+    },
+    {
+      "config": "full",
+      "length": "32K",
+      "prompt_len": 32768,
+      "batch_size": 2,
+      "ttft_s": 7.102305503000025,
+      "tpot_ms": 48.41960028127801,
+      "decode_tokens_per_s": 41.30558675374532,
+      "kv_cache_gb": 8.610906112,
+      "peak_memory_gb": 33.292176384
+    },
+    {
+      "config": "full",
+      "length": "64K",
+      "prompt_len": 65536,
+      "batch_size": 2,
+      "ttft_s": 19.511916301999918,
+      "tpot_ms": 81.09075832815904,
+      "decode_tokens_per_s": 24.663722984392084,
+      "kv_cache_gb": 17.200840704,
+      "peak_memory_gb": 50.472569856
+    },
+    {
+      "config": "full",
+      "length": "128K",
+      "prompt_len": 131072,
+      "batch_size": 2,
+      "oom": true
+    },
+    {
+      "config": "full",
+      "length": "32K",
+      "prompt_len": 32768,
+      "batch_size": 4,
+      "ttft_s": 14.199810703999901,
+      "tpot_ms": 81.08132643755539,
+      "decode_tokens_per_s": 49.33318404800138,
+      "kv_cache_gb": 17.221812224,
+      "peak_memory_gb": 50.515293184
+    },
+    {
+      "config": "full",
+      "length": "64K",
+      "prompt_len": 65536,
+      "batch_size": 4,
+      "oom": true
+    },
+    {
+      "config": "full",
+      "length": "128K",
+      "prompt_len": 131072,
+      "batch_size": 4,
+      "oom": true
+    },
+    {
+      "config": "full",
+      "length": "32K",
+      "prompt_len": 32768,
+      "batch_size": 8,
+      "oom": true
+    },
+    {
+      "config": "full",
+      "length": "64K",
+      "prompt_len": 65536,
+      "batch_size": 8,
+      "oom": true
+    },
+    {
+      "config": "full",
+      "length": "128K",
+      "prompt_len": 131072,
+      "batch_size": 8,
+      "oom": true
+    },
+    {
+      "config": "kivi-4",
+      "length": "32K",
+      "prompt_len": 32768,
+      "batch_size": 1,
+      "ttft_s": 3.9549559279994355,
+      "tpot_ms": 79.8710667811946,
+      "decode_tokens_per_s": 12.520178336161237,
+      "kv_cache_gb": 1.354825728,
+      "peak_memory_gb": 21.312651264000003
+    },
+    {
+      "config": "kivi-4",
+      "length": "64K",
+      "prompt_len": 65536,
+      "batch_size": 1,
+      "ttft_s": 10.03104925200023,
+      "tpot_ms": 80.95528826554244,
+      "decode_tokens_per_s": 12.35249755049834,
+      "kv_cache_gb": 2.6970030080000003,
+      "peak_memory_gb": 26.547453952
+    },
+    {
+      "config": "kivi-4",
+      "length": "128K",
+      "prompt_len": 131072,
+      "batch_size": 1,
+      "ttft_s": 30.97502096700009,
+      "tpot_ms": 99.0038636561934,
+      "decode_tokens_per_s": 10.100615905987855,
+      "kv_cache_gb": 5.381357568,
+      "peak_memory_gb": 37.01751808
+    },
+    {
+      "config": "kivi-4",
+      "length": "32K",
+      "prompt_len": 32768,
+      "batch_size": 2,
+      "ttft_s": 7.41315243400004,
+      "tpot_ms": 81.47608781249005,
+      "decode_tokens_per_s": 24.547079440078438,
+      "kv_cache_gb": 2.709651456,
+      "peak_memory_gb": 26.553950208000003
+    },
+    {
+      "config": "kivi-4",
+      "length": "64K",
+      "prompt_len": 65536,
+      "batch_size": 2,
+      "ttft_s": 19.969092215999808,
+      "tpot_ms": 82.00812398432333,
+      "decode_tokens_per_s": 24.38782772768122,
+      "kv_cache_gb": 5.3940060160000005,
+      "peak_memory_gb": 37.024178176
+    },
+    {
+      "config": "kivi-4",
+      "length": "128K",
+      "prompt_len": 131072,
+      "batch_size": 2,
+      "ttft_s": 62.48700339400057,
+      "tpot_ms": 143.04886939059713,
+      "decode_tokens_per_s": 13.981235982641493,
+      "kv_cache_gb": 10.762715136,
+      "peak_memory_gb": 57.964355584
+    },
+    {
+      "config": "kivi-4",
+      "length": "32K",
+      "prompt_len": 32768,
+      "batch_size": 4,
+      "ttft_s": 14.658565832000022,
+      "tpot_ms": 83.02007267194256,
+      "decode_tokens_per_s": 48.18111899041783,
+      "kv_cache_gb": 5.419302912,
+      "peak_memory_gb": 37.038579712
+    },
+    {
+      "config": "kivi-4",
+      "length": "64K",
+      "prompt_len": 65536,
+      "batch_size": 4,
+      "ttft_s": 40.2421279629998,
+      "tpot_ms": 127.00174795301677,
+      "decode_tokens_per_s": 31.4956295048771,
+      "kv_cache_gb": 10.788012032000001,
+      "peak_memory_gb": 57.975922688000004
+    },
+    {
+      "config": "kivi-4",
+      "length": "128K",
+      "prompt_len": 131072,
+      "batch_size": 4,
+      "oom": true
+    },
+    {
+      "config": "kivi-4",
+      "length": "32K",
+      "prompt_len": 32768,
+      "batch_size": 8,
+      "ttft_s": 29.628857146999508,
+      "tpot_ms": 124.46428764063455,
+      "decode_tokens_per_s": 64.27546528927543,
+      "kv_cache_gb": 10.838605824,
+      "peak_memory_gb": 57.995452416000006
+    },
+    {
+      "config": "kivi-4",
+      "length": "64K",
+      "prompt_len": 65536,
+      "batch_size": 8,
+      "oom": true
+    },
+    {
+      "config": "kivi-4",
+      "length": "128K",
+      "prompt_len": 131072,
+      "batch_size": 8,
+      "oom": true
+    },
+    {
+      "config": "kivi-4",
+      "length": "32K",
+      "prompt_len": 32768,
+      "batch_size": 16,
+      "oom": true
+    },
+    {
+      "config": "kivi-4",
+      "length": "64K",
+      "prompt_len": 65536,
+      "batch_size": 16,
+      "oom": true
+    },
+    {
+      "config": "kivi-4",
+      "length": "128K",
+      "prompt_len": 131072,
+      "batch_size": 16,
+      "oom": true
+    },
+    {
+      "config": "kivi-2",
+      "length": "32K",
+      "prompt_len": 32768,
+      "batch_size": 1,
+      "ttft_s": 3.7467261210003926,
+      "tpot_ms": 82.05734250006458,
+      "decode_tokens_per_s": 12.186599876777791,
+      "kv_cache_gb": 0.8183480320000001,
+      "peak_memory_gb": 20.77548544
+    },
+    {
+      "config": "kivi-2",
+      "length": "64K",
+      "prompt_len": 65536,
+      "batch_size": 1,
+      "ttft_s": 9.912655637999706,
+      "tpot_ms": 82.68573140622948,
+      "decode_tokens_per_s": 12.093985056346261,
+      "kv_cache_gb": 1.6236544000000002,
+      "peak_memory_gb": 25.4734336
+    },
+    {
+      "config": "kivi-2",
+      "length": "128K",
+      "prompt_len": 131072,
+      "batch_size": 1,
+      "ttft_s": 30.81634325399955,
+      "tpot_ms": 115.59530604682777,
+      "decode_tokens_per_s": 8.650870300865842,
+      "kv_cache_gb": 3.234267136,
+      "peak_memory_gb": 34.8704768
+    },
+    {
+      "config": "kivi-2",
+      "length": "32K",
+      "prompt_len": 32768,
+      "batch_size": 2,
+      "ttft_s": 7.255308574999617,
+      "tpot_ms": 83.34188057808944,
+      "decode_tokens_per_s": 23.997538645963786,
+      "kv_cache_gb": 1.6366960640000001,
+      "peak_memory_gb": 25.481027584000003
+    },
+    {
+      "config": "kivi-2",
+      "length": "64K",
+      "prompt_len": 65536,
+      "batch_size": 2,
+      "ttft_s": 19.840867431000333,
+      "tpot_ms": 84.27614764067926,
+      "decode_tokens_per_s": 23.73150714633069,
+      "kv_cache_gb": 3.2473088000000003,
+      "peak_memory_gb": 34.876891136000005
+    },
+    {
+      "config": "kivi-2",
+      "length": "128K",
+      "prompt_len": 131072,
+      "batch_size": 2,
+      "ttft_s": 62.34584027700021,
+      "tpot_ms": 149.08611496872481,
+      "decode_tokens_per_s": 13.415065517131215,
+      "kv_cache_gb": 6.468534272,
+      "peak_memory_gb": 53.669076992
+    },
+    {
+      "config": "kivi-2",
+      "length": "32K",
+      "prompt_len": 32768,
+      "batch_size": 4,
+      "ttft_s": 14.550371430000268,
+      "tpot_ms": 82.51966271880917,
+      "decode_tokens_per_s": 48.47329555417896,
+      "kv_cache_gb": 3.2733921280000002,
+      "peak_memory_gb": 34.892177408
+    },
+    {
+      "config": "kivi-2",
+      "length": "64K",
+      "prompt_len": 65536,
+      "batch_size": 4,
+      "ttft_s": 40.138232211000286,
+      "tpot_ms": 117.24712987499686,
+      "decode_tokens_per_s": 34.11597370668778,
+      "kv_cache_gb": 6.494617600000001,
+      "peak_memory_gb": 53.68534630400001
+    },
+    {
+      "config": "kivi-2",
+      "length": "128K",
+      "prompt_len": 131072,
+      "batch_size": 4,
+      "oom": true
+    },
+    {
+      "config": "kivi-2",
+      "length": "32K",
+      "prompt_len": 32768,
+      "batch_size": 8,
+      "ttft_s": 29.48448659800033,
+      "tpot_ms": 104.49013628128512,
+      "decode_tokens_per_s": 76.56225060769543,
+      "kv_cache_gb": 6.5467842560000005,
+      "peak_memory_gb": 53.711233024
+    },
+    {
+      "config": "kivi-2",
+      "length": "64K",
+      "prompt_len": 65536,
+      "batch_size": 8,
+      "oom": true
+    },
+    {
+      "config": "kivi-2",
+      "length": "128K",
+      "prompt_len": 131072,
+      "batch_size": 8,
+      "oom": true
+    },
+    {
+      "config": "kivi-2",
+      "length": "32K",
+      "prompt_len": 32768,
+      "batch_size": 16,
+      "oom": true
+    },
+    {
+      "config": "kivi-2",
+      "length": "64K",
+      "prompt_len": 65536,
+      "batch_size": 16,
+      "oom": true
+    },
+    {
+      "config": "kivi-2",
+      "length": "128K",
+      "prompt_len": 131072,
+      "batch_size": 16,
+      "oom": true
+    }
+  ]
+}

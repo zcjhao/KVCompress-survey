@@ -1,0 +1,876 @@
+{
+  "config": {
+    "model": "/home/jhc/duo-attention/models/Llama-3.1-8B-Instruct",
+    "lengths": [
+      32768,
+      65536,
+      131072
+    ],
+    "ratios": [
+      0.25,
+      0.5,
+      0.75,
+      0.9
+    ],
+    "batch_sizes": [
+      1,
+      2,
+      4,
+      8,
+      16,
+      32
+    ],
+    "decode_tokens": 64,
+    "repeats": 1,
+    "seed": 0,
+    "out": "/home/jhc/KVCompress-survey/results/throughput_official/snapkv"
+  },
+  "implementation": "official SnapKV selection (FasterDecoding/SnapKV@e216ddc) ported to Transformers 5.2; scores averaged over each GQA group so the cache keeps 8 KV heads",
+  "snapkv": {
+    "window_size": 32,
+    "kernel_size": 5,
+    "pooling": "avgpool"
+  },
+  "weights_gb": 16.06,
+  "kv_bytes_per_token_uncompressed": 131072,
+  "results": [
+    {
+      "batch_size": 1,
+      "length": 32768,
+      "mode": "full",
+      "compression_ratio": 0.0,
+      "kept_tokens": 32768,
+      "ttft_s": 3.606891094000275,
+      "tpot_ms": 33.261184390624976,
+      "decode_tokens_per_s": 30.065074900996635,
+      "kv_cache_gb": 4.294967296,
+      "peak_memory_gb": 24.273626112
+    },
+    {
+      "batch_size": 1,
+      "length": 32768,
+      "mode": "snapkv",
+      "compression_ratio": 0.25,
+      "kept_tokens": 24576,
+      "ttft_s": 3.7048231959997793,
+      "tpot_ms": 32.98765695312511,
+      "decode_tokens_per_s": 30.314368838653277,
+      "kv_cache_gb": 3.221225472,
+      "peak_memory_gb": 23.20001536
+    },
+    {
+      "batch_size": 1,
+      "length": 32768,
+      "mode": "snapkv",
+      "compression_ratio": 0.5,
+      "kept_tokens": 16384,
+      "ttft_s": 3.686467773000004,
+      "tpot_ms": 32.99152503124958,
+      "decode_tokens_per_s": 30.310814642633215,
+      "kv_cache_gb": 2.147483648,
+      "peak_memory_gb": 22.126142464
+    },
+    {
+      "batch_size": 1,
+      "length": 32768,
+      "mode": "snapkv",
+      "compression_ratio": 0.75,
+      "kept_tokens": 8192,
+      "ttft_s": 3.6764868760001264,
+      "tpot_ms": 33.35672837501136,
+      "decode_tokens_per_s": 29.978959229980525,
+      "kv_cache_gb": 1.073741824,
+      "peak_memory_gb": 21.052793856
+    },
+    {
+      "batch_size": 1,
+      "length": 32768,
+      "mode": "snapkv",
+      "compression_ratio": 0.9,
+      "kept_tokens": 3277,
+      "ttft_s": 3.6706564719997914,
+      "tpot_ms": 32.726834218763656,
+      "decode_tokens_per_s": 30.55596497099186,
+      "kv_cache_gb": 0.429522944,
+      "peak_memory_gb": 20.409074688
+    },
+    {
+      "batch_size": 1,
+      "length": 65536,
+      "mode": "full",
+      "compression_ratio": 0.0,
+      "kept_tokens": 65536,
+      "ttft_s": 10.095331267999427,
+      "tpot_ms": 32.92108642187941,
+      "decode_tokens_per_s": 30.375668262739907,
+      "kv_cache_gb": 8.589934592,
+      "peak_memory_gb": 32.478209024
+    },
+    {
+      "batch_size": 1,
+      "length": 65536,
+      "mode": "snapkv",
+      "compression_ratio": 0.25,
+      "kept_tokens": 49152,
+      "ttft_s": 10.279588960999718,
+      "tpot_ms": 33.150816421880336,
+      "decode_tokens_per_s": 30.16516960770764,
+      "kv_cache_gb": 6.442450944,
+      "peak_memory_gb": 30.330856448
+    },
+    {
+      "batch_size": 1,
+      "length": 65536,
+      "mode": "snapkv",
+      "compression_ratio": 0.5,
+      "kept_tokens": 32768,
+      "ttft_s": 10.269354160000148,
+      "tpot_ms": 32.83819348438044,
+      "decode_tokens_per_s": 30.452345086390096,
+      "kv_cache_gb": 4.294967296,
+      "peak_memory_gb": 28.183241728
+    },
+    {
+      "batch_size": 1,
+      "length": 65536,
+      "mode": "snapkv",
+      "compression_ratio": 0.75,
+      "kept_tokens": 16384,
+      "ttft_s": 10.246992952000255,
+      "tpot_ms": 33.43825557811897,
+      "decode_tokens_per_s": 29.905866281325128,
+      "kv_cache_gb": 2.147483648,
+      "peak_memory_gb": 26.036151296
+    },
+    {
+      "batch_size": 1,
+      "length": 65536,
+      "mode": "snapkv",
+      "compression_ratio": 0.9,
+      "kept_tokens": 6554,
+      "ttft_s": 10.231023274999643,
+      "tpot_ms": 33.20243889062624,
+      "decode_tokens_per_s": 30.118269422741754,
+      "kv_cache_gb": 0.859045888,
+      "peak_memory_gb": 24.748188672
+    },
+    {
+      "batch_size": 1,
+      "length": 131072,
+      "mode": "full",
+      "compression_ratio": 0.0,
+      "kept_tokens": 131072,
+      "ttft_s": 32.329577468000025,
+      "tpot_ms": 46.13437479687832,
+      "decode_tokens_per_s": 21.675811244930212,
+      "kv_cache_gb": 17.179869184,
+      "peak_memory_gb": 48.887374848
+    },
+    {
+      "batch_size": 1,
+      "length": 131072,
+      "mode": "snapkv",
+      "compression_ratio": 0.25,
+      "kept_tokens": 98304,
+      "ttft_s": 32.68163703499977,
+      "tpot_ms": 38.558275500008676,
+      "decode_tokens_per_s": 25.934769826512987,
+      "kv_cache_gb": 12.884901888,
+      "peak_memory_gb": 44.592538624
+    },
+    {
+      "batch_size": 1,
+      "length": 131072,
+      "mode": "snapkv",
+      "compression_ratio": 0.5,
+      "kept_tokens": 65536,
+      "ttft_s": 32.671610789000624,
+      "tpot_ms": 32.94226942188061,
+      "decode_tokens_per_s": 30.356135674605017,
+      "kv_cache_gb": 8.589934592,
+      "peak_memory_gb": 40.297440256
+    },
+    {
+      "batch_size": 1,
+      "length": 131072,
+      "mode": "snapkv",
+      "compression_ratio": 0.75,
+      "kept_tokens": 32768,
+      "ttft_s": 32.61038379999991,
+      "tpot_ms": 32.743340562490175,
+      "decode_tokens_per_s": 30.54056131174261,
+      "kv_cache_gb": 4.294967296,
+      "peak_memory_gb": 36.002866176
+    },
+    {
+      "batch_size": 1,
+      "length": 131072,
+      "mode": "snapkv",
+      "compression_ratio": 0.9,
+      "kept_tokens": 13107,
+      "ttft_s": 32.58178903599946,
+      "tpot_ms": 33.35986954687087,
+      "decode_tokens_per_s": 29.97613640529956,
+      "kv_cache_gb": 1.717960704,
+      "peak_memory_gb": 33.426408448
+    },
+    {
+      "batch_size": 2,
+      "length": 32768,
+      "mode": "full",
+      "compression_ratio": 0.0,
+      "kept_tokens": 32768,
+      "ttft_s": 7.292964399000084,
+      "tpot_ms": 34.39678159374182,
+      "decode_tokens_per_s": 58.14497482996728,
+      "kv_cache_gb": 8.589934592,
+      "peak_memory_gb": 32.461169664
+    },
+    {
+      "batch_size": 2,
+      "length": 32768,
+      "mode": "snapkv",
+      "compression_ratio": 0.25,
+      "kept_tokens": 24576,
+      "ttft_s": 7.431993621999936,
+      "tpot_ms": 34.29102289062769,
+      "decode_tokens_per_s": 58.32430273016538,
+      "kv_cache_gb": 6.442450944,
+      "peak_memory_gb": 30.31394816
+    },
+    {
+      "batch_size": 2,
+      "length": 32768,
+      "mode": "snapkv",
+      "compression_ratio": 0.5,
+      "kept_tokens": 16384,
+      "ttft_s": 7.402021748999687,
+      "tpot_ms": 34.896220328121785,
+      "decode_tokens_per_s": 57.31279723690482,
+      "kv_cache_gb": 4.294967296,
+      "peak_memory_gb": 28.166202368
+    },
+    {
+      "batch_size": 2,
+      "length": 32768,
+      "mode": "snapkv",
+      "compression_ratio": 0.75,
+      "kept_tokens": 8192,
+      "ttft_s": 7.382354870000199,
+      "tpot_ms": 34.30420764063058,
+      "decode_tokens_per_s": 58.301885907172526,
+      "kv_cache_gb": 2.147483648,
+      "peak_memory_gb": 26.019111936
+    },
+    {
+      "batch_size": 2,
+      "length": 32768,
+      "mode": "snapkv",
+      "compression_ratio": 0.9,
+      "kept_tokens": 3277,
+      "ttft_s": 7.361178782999559,
+      "tpot_ms": 34.05669879687423,
+      "decode_tokens_per_s": 58.72559791918419,
+      "kv_cache_gb": 0.859045888,
+      "peak_memory_gb": 24.732320768
+    },
+    {
+      "batch_size": 2,
+      "length": 65536,
+      "mode": "full",
+      "compression_ratio": 0.0,
+      "kept_tokens": 65536,
+      "ttft_s": 20.40302270599932,
+      "tpot_ms": 46.47914743749482,
+      "decode_tokens_per_s": 43.03004917828153,
+      "kv_cache_gb": 17.179869184,
+      "peak_memory_gb": 48.853296128
+    },
+    {
+      "batch_size": 2,
+      "length": 65536,
+      "mode": "snapkv",
+      "compression_ratio": 0.25,
+      "kept_tokens": 49152,
+      "ttft_s": 20.6971219320003,
+      "tpot_ms": 38.99966948436884,
+      "decode_tokens_per_s": 51.28248588879977,
+      "kv_cache_gb": 12.884901888,
+      "peak_memory_gb": 44.558590976
+    },
+    {
+      "batch_size": 2,
+      "length": 65536,
+      "mode": "snapkv",
+      "compression_ratio": 0.5,
+      "kept_tokens": 32768,
+      "ttft_s": 20.662268976000632,
+      "tpot_ms": 34.63222107812669,
+      "decode_tokens_per_s": 57.74968909698884,
+      "kv_cache_gb": 8.589934592,
+      "peak_memory_gb": 40.263361536
+    },
+    {
+      "batch_size": 2,
+      "length": 65536,
+      "mode": "snapkv",
+      "compression_ratio": 0.75,
+      "kept_tokens": 16384,
+      "ttft_s": 20.64621100399927,
+      "tpot_ms": 33.731036453119145,
+      "decode_tokens_per_s": 59.292574741356866,
+      "kv_cache_gb": 4.294967296,
+      "peak_memory_gb": 35.968787456
+    },
+    {
+      "batch_size": 2,
+      "length": 65536,
+      "mode": "snapkv",
+      "compression_ratio": 0.9,
+      "kept_tokens": 6554,
+      "ttft_s": 20.643396577999738,
+      "tpot_ms": 33.75194704688056,
+      "decode_tokens_per_s": 59.25584077333533,
+      "kv_cache_gb": 1.718091776,
+      "peak_memory_gb": 33.393501184
+    },
+    {
+      "batch_size": 2,
+      "length": 131072,
+      "mode": "full",
+      "compression_ratio": 0.0,
+      "oom": true
+    },
+    {
+      "batch_size": 2,
+      "length": 131072,
+      "mode": "snapkv",
+      "compression_ratio": 0.25,
+      "oom": true
+    },
+    {
+      "batch_size": 2,
+      "length": 131072,
+      "mode": "snapkv",
+      "compression_ratio": 0.5,
+      "kept_tokens": 65536,
+      "ttft_s": 66.06001398899934,
+      "tpot_ms": 46.46589412500646,
+      "decode_tokens_per_s": 43.04232249613946,
+      "kv_cache_gb": 17.179869184,
+      "peak_memory_gb": 64.457679872
+    },
+    {
+      "batch_size": 2,
+      "length": 131072,
+      "mode": "snapkv",
+      "compression_ratio": 0.75,
+      "kept_tokens": 32768,
+      "ttft_s": 65.94429736600068,
+      "tpot_ms": 34.16925940625504,
+      "decode_tokens_per_s": 58.53214365055507,
+      "kv_cache_gb": 8.589934592,
+      "peak_memory_gb": 55.868138496
+    },
+    {
+      "batch_size": 2,
+      "length": 131072,
+      "mode": "snapkv",
+      "compression_ratio": 0.9,
+      "kept_tokens": 13107,
+      "ttft_s": 65.87131334699916,
+      "tpot_ms": 34.562956406247736,
+      "decode_tokens_per_s": 57.865420321465095,
+      "kv_cache_gb": 3.435921408,
+      "peak_memory_gb": 50.715886592
+    },
+    {
+      "batch_size": 4,
+      "length": 32768,
+      "mode": "full",
+      "compression_ratio": 0.0,
+      "kept_tokens": 32768,
+      "ttft_s": 14.5935180460001,
+      "tpot_ms": 46.906563093756404,
+      "decode_tokens_per_s": 85.27591313831365,
+      "kv_cache_gb": 17.179869184,
+      "peak_memory_gb": 48.836256768
+    },
+    {
+      "batch_size": 4,
+      "length": 32768,
+      "mode": "snapkv",
+      "compression_ratio": 0.25,
+      "kept_tokens": 24576,
+      "ttft_s": 14.887230427999384,
+      "tpot_ms": 39.08564321875474,
+      "decode_tokens_per_s": 102.3393673634275,
+      "kv_cache_gb": 12.884901888,
+      "peak_memory_gb": 44.54181376
+    },
+    {
+      "batch_size": 4,
+      "length": 32768,
+      "mode": "snapkv",
+      "compression_ratio": 0.5,
+      "kept_tokens": 16384,
+      "ttft_s": 14.835428891000447,
+      "tpot_ms": 33.58412149999879,
+      "decode_tokens_per_s": 119.10390450439934,
+      "kv_cache_gb": 8.589934592,
+      "peak_memory_gb": 40.246322176
+    },
+    {
+      "batch_size": 4,
+      "length": 32768,
+      "mode": "snapkv",
+      "compression_ratio": 0.75,
+      "kept_tokens": 8192,
+      "ttft_s": 14.797410080999725,
+      "tpot_ms": 34.06602778125034,
+      "decode_tokens_per_s": 117.4190318191887,
+      "kv_cache_gb": 4.294967296,
+      "peak_memory_gb": 35.952141312
+    },
+    {
+      "batch_size": 4,
+      "length": 32768,
+      "mode": "snapkv",
+      "compression_ratio": 0.9,
+      "kept_tokens": 3277,
+      "ttft_s": 14.756654726000306,
+      "tpot_ms": 34.3594897187387,
+      "decode_tokens_per_s": 116.41616428949794,
+      "kv_cache_gb": 1.718091776,
+      "peak_memory_gb": 33.376003072
+    },
+    {
+      "batch_size": 4,
+      "length": 65536,
+      "mode": "full",
+      "compression_ratio": 0.0,
+      "oom": true
+    },
+    {
+      "batch_size": 4,
+      "length": 65536,
+      "mode": "snapkv",
+      "compression_ratio": 0.25,
+      "oom": true
+    },
+    {
+      "batch_size": 4,
+      "length": 65536,
+      "mode": "snapkv",
+      "compression_ratio": 0.5,
+      "kept_tokens": 32768,
+      "ttft_s": 41.91486609200001,
+      "tpot_ms": 46.55135692188139,
+      "decode_tokens_per_s": 85.92660374460118,
+      "kv_cache_gb": 17.179869184,
+      "peak_memory_gb": 64.423601152
+    },
+    {
+      "batch_size": 4,
+      "length": 65536,
+      "mode": "snapkv",
+      "compression_ratio": 0.75,
+      "kept_tokens": 16384,
+      "ttft_s": 41.497575336999944,
+      "tpot_ms": 34.31542292187828,
+      "decode_tokens_per_s": 116.56566230019399,
+      "kv_cache_gb": 8.589934592,
+      "peak_memory_gb": 55.834452992
+    },
+    {
+      "batch_size": 4,
+      "length": 65536,
+      "mode": "snapkv",
+      "compression_ratio": 0.9,
+      "kept_tokens": 6554,
+      "ttft_s": 41.57698625899957,
+      "tpot_ms": 33.82429356250327,
+      "decode_tokens_per_s": 118.25819784257949,
+      "kv_cache_gb": 3.436183552,
+      "peak_memory_gb": 50.68139008
+    },
+    {
+      "batch_size": 4,
+      "length": 131072,
+      "mode": "full",
+      "compression_ratio": 0.0,
+      "oom": true
+    },
+    {
+      "batch_size": 4,
+      "length": 131072,
+      "mode": "snapkv",
+      "compression_ratio": 0.25,
+      "oom": true
+    },
+    {
+      "batch_size": 4,
+      "length": 131072,
+      "mode": "snapkv",
+      "compression_ratio": 0.5,
+      "oom": true
+    },
+    {
+      "batch_size": 4,
+      "length": 131072,
+      "mode": "snapkv",
+      "compression_ratio": 0.75,
+      "oom": true
+    },
+    {
+      "batch_size": 4,
+      "length": 131072,
+      "mode": "snapkv",
+      "compression_ratio": 0.9,
+      "oom": true
+    },
+    {
+      "batch_size": 8,
+      "length": 32768,
+      "mode": "full",
+      "compression_ratio": 0.0,
+      "oom": true
+    },
+    {
+      "batch_size": 8,
+      "length": 32768,
+      "mode": "snapkv",
+      "compression_ratio": 0.25,
+      "oom": true
+    },
+    {
+      "batch_size": 8,
+      "length": 32768,
+      "mode": "snapkv",
+      "compression_ratio": 0.5,
+      "kept_tokens": 16384,
+      "ttft_s": 30.1975761169997,
+      "tpot_ms": 46.786007015626296,
+      "decode_tokens_per_s": 170.99129655001417,
+      "kv_cache_gb": 17.179869184,
+      "peak_memory_gb": 64.406561792
+    },
+    {
+      "batch_size": 8,
+      "length": 32768,
+      "mode": "snapkv",
+      "compression_ratio": 0.75,
+      "kept_tokens": 8192,
+      "ttft_s": 30.027571638000154,
+      "tpot_ms": 34.31775712500951,
+      "decode_tokens_per_s": 233.1154676238995,
+      "kv_cache_gb": 8.589934592,
+      "peak_memory_gb": 55.818200064
+    },
+    {
+      "batch_size": 8,
+      "length": 32768,
+      "mode": "snapkv",
+      "compression_ratio": 0.9,
+      "kept_tokens": 3277,
+      "ttft_s": 29.86423120499967,
+      "tpot_ms": 34.12514775000375,
+      "decode_tokens_per_s": 234.4312194223136,
+      "kv_cache_gb": 3.436183552,
+      "peak_memory_gb": 50.665923584
+    },
+    {
+      "batch_size": 8,
+      "length": 65536,
+      "mode": "full",
+      "compression_ratio": 0.0,
+      "oom": true
+    },
+    {
+      "batch_size": 8,
+      "length": 65536,
+      "mode": "snapkv",
+      "compression_ratio": 0.25,
+      "oom": true
+    },
+    {
+      "batch_size": 8,
+      "length": 65536,
+      "mode": "snapkv",
+      "compression_ratio": 0.5,
+      "oom": true
+    },
+    {
+      "batch_size": 8,
+      "length": 65536,
+      "mode": "snapkv",
+      "compression_ratio": 0.75,
+      "oom": true
+    },
+    {
+      "batch_size": 8,
+      "length": 65536,
+      "mode": "snapkv",
+      "compression_ratio": 0.9,
+      "oom": true
+    },
+    {
+      "batch_size": 8,
+      "length": 131072,
+      "mode": "full",
+      "compression_ratio": 0.0,
+      "oom": true
+    },
+    {
+      "batch_size": 8,
+      "length": 131072,
+      "mode": "snapkv",
+      "compression_ratio": 0.25,
+      "oom": true
+    },
+    {
+      "batch_size": 8,
+      "length": 131072,
+      "mode": "snapkv",
+      "compression_ratio": 0.5,
+      "oom": true
+    },
+    {
+      "batch_size": 8,
+      "length": 131072,
+      "mode": "snapkv",
+      "compression_ratio": 0.75,
+      "oom": true
+    },
+    {
+      "batch_size": 8,
+      "length": 131072,
+      "mode": "snapkv",
+      "compression_ratio": 0.9,
+      "oom": true
+    },
+    {
+      "batch_size": 16,
+      "length": 32768,
+      "mode": "full",
+      "compression_ratio": 0.0,
+      "oom": true
+    },
+    {
+      "batch_size": 16,
+      "length": 32768,
+      "mode": "snapkv",
+      "compression_ratio": 0.25,
+      "oom": true
+    },
+    {
+      "batch_size": 16,
+      "length": 32768,
+      "mode": "snapkv",
+      "compression_ratio": 0.5,
+      "oom": true
+    },
+    {
+      "batch_size": 16,
+      "length": 32768,
+      "mode": "snapkv",
+      "compression_ratio": 0.75,
+      "oom": true
+    },
+    {
+      "batch_size": 16,
+      "length": 32768,
+      "mode": "snapkv",
+      "compression_ratio": 0.9,
+      "oom": true
+    },
+    {
+      "batch_size": 16,
+      "length": 65536,
+      "mode": "full",
+      "compression_ratio": 0.0,
+      "oom": true
+    },
+    {
+      "batch_size": 16,
+      "length": 65536,
+      "mode": "snapkv",
+      "compression_ratio": 0.25,
+      "oom": true
+    },
+    {
+      "batch_size": 16,
+      "length": 65536,
+      "mode": "snapkv",
+      "compression_ratio": 0.5,
+      "oom": true
+    },
+    {
+      "batch_size": 16,
+      "length": 65536,
+      "mode": "snapkv",
+      "compression_ratio": 0.75,
+      "oom": true
+    },
+    {
+      "batch_size": 16,
+      "length": 65536,
+      "mode": "snapkv",
+      "compression_ratio": 0.9,
+      "oom": true
+    },
+    {
+      "batch_size": 16,
+      "length": 131072,
+      "mode": "full",
+      "compression_ratio": 0.0,
+      "oom": true
+    },
+    {
+      "batch_size": 16,
+      "length": 131072,
+      "mode": "snapkv",
+      "compression_ratio": 0.25,
+      "oom": true
+    },
+    {
+      "batch_size": 16,
+      "length": 131072,
+      "mode": "snapkv",
+      "compression_ratio": 0.5,
+      "oom": true
+    },
+    {
+      "batch_size": 16,
+      "length": 131072,
+      "mode": "snapkv",
+      "compression_ratio": 0.75,
+      "oom": true
+    },
+    {
+      "batch_size": 16,
+      "length": 131072,
+      "mode": "snapkv",
+      "compression_ratio": 0.9,
+      "oom": true
+    },
+    {
+      "batch_size": 32,
+      "length": 32768,
+      "mode": "full",
+      "compression_ratio": 0.0,
+      "oom": true
+    },
+    {
+      "batch_size": 32,
+      "length": 32768,
+      "mode": "snapkv",
+      "compression_ratio": 0.25,
+      "oom": true
+    },
+    {
+      "batch_size": 32,
+      "length": 32768,
+      "mode": "snapkv",
+      "compression_ratio": 0.5,
+      "oom": true
+    },
+    {
+      "batch_size": 32,
+      "length": 32768,
+      "mode": "snapkv",
+      "compression_ratio": 0.75,
+      "oom": true
+    },
+    {
+      "batch_size": 32,
+      "length": 32768,
+      "mode": "snapkv",
+      "compression_ratio": 0.9,
+      "oom": true
+    },
+    {
+      "batch_size": 32,
+      "length": 65536,
+      "mode": "full",
+      "compression_ratio": 0.0,
+      "oom": true
+    },
+    {
+      "batch_size": 32,
+      "length": 65536,
+      "mode": "snapkv",
+      "compression_ratio": 0.25,
+      "oom": true
+    },
+    {
+      "batch_size": 32,
+      "length": 65536,
+      "mode": "snapkv",
+      "compression_ratio": 0.5,
+      "oom": true
+    },
+    {
+      "batch_size": 32,
+      "length": 65536,
+      "mode": "snapkv",
+      "compression_ratio": 0.75,
+      "oom": true
+    },
+    {
+      "batch_size": 32,
+      "length": 65536,
+      "mode": "snapkv",
+      "compression_ratio": 0.9,
+      "oom": true
+    },
+    {
+      "batch_size": 32,
+      "length": 131072,
+      "mode": "full",
+      "compression_ratio": 0.0,
+      "oom": true
+    },
+    {
+      "batch_size": 32,
+      "length": 131072,
+      "mode": "snapkv",
+      "compression_ratio": 0.25,
+      "oom": true
+    },
+    {
+      "batch_size": 32,
+      "length": 131072,
+      "mode": "snapkv",
+      "compression_ratio": 0.5,
+      "oom": true
+    },
+    {
+      "batch_size": 32,
+      "length": 131072,
+      "mode": "snapkv",
+      "compression_ratio": 0.75,
+      "oom": true
+    },
+    {
+      "batch_size": 32,
+      "length": 131072,
+      "mode": "snapkv",
+      "compression_ratio": 0.9,
+      "oom": true
+    }
+  ],
+  "env": {
+    "gpu": "NVIDIA A100-SXM4-80GB",
+    "gpu_count": 1,
+    "gpu_memory_gb": 85.1,
+    "driver": "580.196.07",
+    "cuda": "13.0",
+    "python": "3.11.18",
+    "torch": "2.14.1+cu130",
+    "transformers": "5.2.0",
+    "kvpress": "0.5.5",
+    "pandas": "2.3.3",
+    "git_commit": "796e5a0"
+  }
+}

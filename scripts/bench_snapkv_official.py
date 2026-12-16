@@ -24,15 +24,28 @@ from snapkv_official import disable_budget, enable_snapkv, set_budget
 from snapkv_official.port import KERNEL_SIZE, POOLING, WINDOW_SIZE
 
 
+def replicate_cache(cache, batch: int) -> None:
+    """Copy a batch-1 DynamicCache `batch` times along the batch dim (in place)."""
+    rep = lambda t: t.repeat(batch, *([1] * (t.dim() - 1)))
+    if hasattr(cache, "layers"):
+        for layer in cache.layers:
+            layer.keys, layer.values = rep(layer.keys), rep(layer.values)
+    else:
+        cache.key_cache = [rep(t) for t in cache.key_cache]
+        cache.value_cache = [rep(t) for t in cache.value_cache]
+
+
 @torch.inference_mode()
-def run_once(model, ratio, batch: int, length: int, decode_tokens: int, vocab: int) -> dict:
+def run_once(model, ratio, batch: int, length: int, decode_tokens: int, vocab: int, replicate: bool = False) -> dict:
     """ratio None = full-cache control."""
     if ratio is None:
         disable_budget(model)
         kept = length
     else:
         kept = set_budget(model, length, ratio)
-    input_ids = torch.randint(0, vocab, (batch, length), device=model.device)
+    # replicate: prefill one sequence and copy its (compressed) cache, so the batch is limited by cache
+    # memory, not by one-pass prefill activations; ttft_s is then the single-sequence prefill.
+    input_ids = torch.randint(0, vocab, (1 if replicate else batch, length), device=model.device)
     cache = DynamicCache()
     torch.cuda.empty_cache()
     torch.cuda.reset_peak_memory_stats()
@@ -43,8 +56,12 @@ def run_once(model, ratio, batch: int, length: int, decode_tokens: int, vocab: i
     next_tok = out.logits[:, -1:].argmax(-1)
     torch.cuda.synchronize()
     ttft = time.perf_counter() - t0
-    kv = cache_bytes(cache)
     del out
+    if replicate and batch > 1:
+        torch.cuda.empty_cache()
+        replicate_cache(cache, batch)
+        next_tok = next_tok.repeat(batch, 1)
+    kv = cache_bytes(cache)
 
     # Explicit positions: after eviction the cache is shorter than the sequence.
     t0 = time.perf_counter()
@@ -74,6 +91,8 @@ def main():
     p.add_argument("--repeats", type=int, default=3)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--out", default=str(Path(__file__).resolve().parent.parent / "results"))
+    p.add_argument("--replicate-prefill", action="store_true",
+                   help="decode-capacity variant: prefill one sequence and copy its cache to the batch")
     args = p.parse_args()
 
     set_seed(args.seed)
@@ -87,6 +106,7 @@ def main():
 
     modes = [None] + args.ratios
     rows = []
+    oom_before = set()
     for batch in args.batch_sizes:
         for length in args.lengths:
             trials = {m: [] for m in modes}
@@ -95,11 +115,15 @@ def main():
                 for m in modes:
                     if m in oom:
                         continue
+                    if (length, m) in oom_before:  # a smaller batch already ran out of memory
+                        oom.add(m)
+                        continue
                     try:
-                        trials[m].append(run_once(model, m, batch, length, args.decode_tokens, vocab))
+                        trials[m].append(run_once(model, m, batch, length, args.decode_tokens, vocab, args.replicate_prefill))
                     except torch.cuda.OutOfMemoryError:
                         oom.add(m)
                         torch.cuda.empty_cache()
+            oom_before.update((length, m) for m in oom)
             for m in modes:
                 row = {"batch_size": batch, "length": length, "mode": "full" if m is None else "snapkv",
                        "compression_ratio": 0.0 if m is None else m}
@@ -122,6 +146,7 @@ def main():
         "snapkv": {"window_size": WINDOW_SIZE, "kernel_size": KERNEL_SIZE, "pooling": POOLING},
         "weights_gb": round(weights_gb, 2),
         "kv_bytes_per_token_uncompressed": kv_bytes_per_token(model.config),
+        "prefill_mode": "bs1_replicated" if args.replicate_prefill else "batched",
         "results": rows,
         "env": env_info(),
     }
