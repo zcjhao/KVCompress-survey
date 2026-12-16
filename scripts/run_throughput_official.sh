@@ -11,7 +11,7 @@ BS="1 2 4 8 16 32"
 
 # DuoAttention: full-cache control (sparsity 0) and 50% streaming heads
 ( cd ~/duo-attention
-  for S in 0 0.5; do
+  for S in 0 0.5 0.75; do   # full control, 50% and 25% full-attention heads (accuracy budgets)
     $HOME/miniforge3/envs/duo/bin/python $R/scripts/bench_duoattention_official_batch.py --sparsity $S \
       --batch-sizes $BS --out $O/duoattention/sp$S.jsonl > $O/duoattention/sp$S.log 2>&1
   done )
@@ -24,7 +24,7 @@ for M in fp16 kivi4 kivi2; do for B in $BS; do
   if [ "$(tail -n 3 $O/kivi/$M.jsonl | grep -c '"OOM"')" = 3 ]; then break; fi
 done; done
 
-# SnapKV: full-cache control and 50% kept, official selection code in the harness env
-.venv/bin/python scripts/bench_snapkv_official.py --model $MODEL --lengths 32768 65536 131072 --ratios 0.5 \
+# SnapKV: full-cache control and 75%, 50%, 25% kept (as in the #7 latency run), official selection code in the harness env
+.venv/bin/python scripts/bench_snapkv_official.py --model $MODEL --lengths 32768 65536 131072 --ratios 0.25 0.5 0.75 \
   --batch-sizes $BS --decode-tokens 64 --repeats 1 --out $O/snapkv > $O/snapkv/run.log 2>&1
 echo "ALL_DONE $(date -u +%FT%TZ)"
