@@ -16,6 +16,10 @@ p.add_argument("--bs", type=int, default=1)
 p.add_argument("--decode_warmup", type=int, default=16)
 p.add_argument("--decode_steps", type=int, default=128)
 p.add_argument("--out", required=True)
+p.add_argument("--replicate_prefill", action="store_true",
+               help="decode-capacity variant: prefill ONE sequence, then copy its cache --bs times, so the batch is "
+                    "limited by cache memory rather than by one-pass prefill activations (prompts are identical anyway); "
+                    "prefill_ms is then the single-sequence prefill")
 a = p.parse_args()
 
 config = LlamaConfig.from_pretrained(a.model)
@@ -44,6 +48,14 @@ def kv_bytes(pkv):
             if torch.is_tensor(t): n += t.numel() * t.element_size()
     return n
 
+def replicate(pkv, B):
+    """Copy a batch-1 cache B times along the batch dim (DynamicCache or KIVI's per-layer tuples)."""
+    if hasattr(pkv, "key_cache"):
+        pkv.key_cache = [t.repeat(B, *([1] * (t.dim() - 1))) for t in pkv.key_cache]
+        pkv.value_cache = [t.repeat(B, *([1] * (t.dim() - 1))) for t in pkv.value_cache]
+        return pkv
+    return tuple(tuple(t.repeat(B, *([1] * (t.dim() - 1))) if torch.is_tensor(t) else t for t in layer) for layer in pkv)
+
 def make_ids(L):
     s = "t," * (L + 64)  # dummy "t," prompt as in mem_spd_test.py (Llama-3 BPE packs ~2 chars/token)
     ids = tok(s[:-1], return_tensors="pt").input_ids[:, :L]
@@ -53,6 +65,8 @@ def make_ids(L):
 @torch.no_grad()
 def run(L, steps, warm):
     ids = make_ids(L)
+    if a.replicate_prefill:
+        ids = ids[:1]
     torch.cuda.empty_cache(); torch.cuda.reset_peak_memory_stats()
     base = torch.cuda.memory_allocated()
     torch.cuda.synchronize(); t0 = time.perf_counter()
@@ -63,6 +77,10 @@ def run(L, steps, warm):
     pkv = out.past_key_values
     nxt = logits.argmax(-1)
     del out, logits
+    if a.replicate_prefill and a.bs > 1:
+        torch.cuda.empty_cache()
+        pkv = replicate(pkv, a.bs)
+        nxt = nxt.repeat(a.bs, 1)
     times = []
     for i in range(warm + steps):
         torch.cuda.synchronize(); t0 = time.perf_counter()
@@ -77,7 +95,8 @@ def run(L, steps, warm):
                decode_tokens_per_s=a.bs * 1000 * len(times) / sum(times),
                peak_mem_prefill_MB=prefill_peak / 2**20, peak_mem_total_MB=torch.cuda.max_memory_allocated() / 2**20,
                weights_and_base_MB=base / 2**20, kv_cache_MB_after_decode=kv_bytes(pkv) / 2**20,
-               decode_warmup=warm, decode_steps=steps)
+               decode_warmup=warm, decode_steps=steps,
+               prefill_mode="bs1_replicated" if a.replicate_prefill else "batched")
     del pkv
     return res
 
