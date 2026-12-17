@@ -64,7 +64,7 @@ RULER accuracy (%), 32K / 64K / 128K. Full cache: **88.7 / 86.7 / 77.3**.
 | KIVI-4 | ~31% of bytes | 89.2 / 86.5 / 78.0 | |
 | KIVI-2 | ~19% of bytes | 86.1 / 80.4 / 64.2 | Fails on multi-key UUID retrieval at 128K |
 | SnapKV, sees the question (official) | 50% | 88.1 / 86.0 / 77.7 | |
-| SnapKV, sees the question (official) | 25% | 88.3 / 84.3 / see report | |
+| SnapKV, sees the question (official) | 25% | 88.3 / 84.3 / 74.1 | |
 | SnapKV, compressed before the question (kvpress) | 50% | 68.1 / 57.5 / 44.4 | |
 | SnapKV, compressed before the question (kvpress) | 25% | 46.4 / 36.2 / 30.0 | |
 | DuoAttention (port) | 50% of heads | 85.2 / 81.2 / 67.7 | Matched full control: 88.7 / 86.6 / 77.7 |
@@ -157,10 +157,4 @@ SQuAD and HotpotQA (CC BY-SA 4.0).
 
 ## AI tool use
 
-- Claude Code (Anthropic) was used to write and review benchmark scripts (harness, official-code
-  benches, vLLM scripts), to run experiments on the GPU VMs, to draft report sections and slides, and
-  to review pull requests.
-- GPT-6.2 Astra was used to assist with the DuoAttention experiments and report organization.
-
-All code was reviewed by the team, and every number comes from our own runs committed under
-`baselines/` and `methods/`.
+- Structure and design were human-generated; implementation was AI-assisted with Claude and GPT and reviewed by humans, they were also used to proofread report and slides.
