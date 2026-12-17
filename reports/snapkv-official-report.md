@@ -51,6 +51,38 @@ The caveat: query-aware compression only helps when the question is known at pre
 different questions (multi-turn chat, prefix caching) is the setting kvpress measures, and there SnapKV loses
 much more.
 
+## Accuracy at 25% of the cache kept (RULER)
+
+Same script, examples and settings as above, with `--compression-ratio 0.75` (keep 25% of the prompt tokens:
+about 8K, 16K and 32K tokens at the three lengths).
+
+| RULER accuracy (%) | 32K | 64K | 128K |
+|---|---|---|---|
+| Full cache | 88.7 | 86.7 | 77.3 |
+| Official SnapKV, query-aware, 50% kept | 88.1 | 86.0 | 77.7 |
+| Official SnapKV, query-aware, 25% kept | 88.3 | 84.3 | 74.1 |
+| kvpress SnapKV, question not seen, 25% kept | 46.4 | 36.2 | 30.0 |
+
+At 32K, keeping a quarter of the cache costs nothing measurable (−0.4). At 64K (−2.4) and 128K (−3.3) the loss
+is around the noise level (±1.3 and ±2.6 points), and it is concentrated in a few tasks rather than spread evenly.
+Without the question, the same budget loses 42 to 50 points.
+
+| Task | Full 64K | 25% kept 64K | Full 128K | 25% kept 128K | kvpress 25% kept 128K |
+|---|---|---|---|---|---|
+| niah_single_3 (UUID value) | 100 | 100 | 100 | 100 | 0 |
+| niah_multikey_2 | 96 | 96 | 95 | 95 | 5 |
+| niah_multikey_3 (lookalike UUID keys) | 100 | 84 | 70 | 40 | 10 |
+| qa_1 | 90 | 88 | 75 | 75 | 20 |
+| fwe | 87 | 75 | 67 | 60 | 62 |
+
+The task that degrades is `niah_multikey_3`: many keys that look alike, each a long UUID. With a quarter of the
+tokens there is less room to keep every candidate key that the question attends to, so some lookalikes and parts of
+UUIDs are dropped. `fwe` (top-3 word frequencies) also needs evidence spread over the whole context, which top-k
+selection keeps only in part. Single-fact retrieval stays at the full-cache level at every length.
+
+Peak memory: 21.0, 26.0 and 36.0 GB at 32K, 64K and 128K (prefill holds the full cache before selection).
+The KV cache after selection is 1.05, 2.13 and 4.25 GB.
+
 ## Speed and memory (batch 1, same script and code path for both modes)
 
 `methods/snapkv_official/latency_Llama-3.1-8B-Instruct_snapkv-official/summary.json`, medians of 3 repeats, 128 decode tokens,
@@ -82,6 +114,11 @@ random prompts.
 About 7 GPU-hours on one A100-80GB, all VM time included: 5.35 h of RULER examples (`compute_hours`: 0.82 at 32K,
 2.06 at 64K, 2.48 at 128K), plus the speed benchmark, setup and idle time before shutdown. The VM was preempted once during the 128K run, which resumed from the saved predictions.
 
+The 25% runs took 5.41 h of RULER examples (`compute_hours`: 0.83 at 32K, 2.07 at 64K, 2.51 at 128K) on a separate
+1× A100-80GB Spot VM (us-east5-a), run straight after the throughput sweep in `official-throughput.md`. That VM's
+checkout was `796e5a0`, which is the `git_commit` in these three `env` blocks; the SnapKV and RULER code is unchanged
+from main.
+
 ## Results files
 
 `methods/snapkv_official/`: the latency summary and, per context length, `predictions.jsonl`, `summary.json` and
@@ -96,4 +133,8 @@ python scripts/bench_snapkv_official.py --lengths 32768 65536 131072 --ratios 0.
 python scripts/eval_ruler_snapkv_official.py --context-length 32768  --per-task 50 --compression-ratio 0.5
 python scripts/eval_ruler_snapkv_official.py --context-length 65536  --per-task 50 --compression-ratio 0.5
 python scripts/eval_ruler_snapkv_official.py --context-length 131072 --per-task 20 --compression-ratio 0.5
+# 25% kept
+python scripts/eval_ruler_snapkv_official.py --context-length 32768  --per-task 50 --compression-ratio 0.75
+python scripts/eval_ruler_snapkv_official.py --context-length 65536  --per-task 50 --compression-ratio 0.75
+python scripts/eval_ruler_snapkv_official.py --context-length 131072 --per-task 20 --compression-ratio 0.75
 ```
