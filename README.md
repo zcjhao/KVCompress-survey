@@ -1,193 +1,166 @@
-# KV-cache compression for long context: experiment harness
+# KV-cache compression for long context: a survey and benchmark
 
-SLLM Fall 2026 final project, Theme 6. Every method (and the uncompressed baseline) runs through
-the same scripts, so a comparison differs in one thing only: the KV-cache press.
+**SLLM Fall 2026 final project, Theme 6. Team T06:** Jiahao Chen Zhou (jc6980), Lin Zhang (lz3145), Leah Li (ql2481).
 
-**The baseline is done:** results and caveats are in [`baselines/`](baselines/README.md). Don't rerun it;
-compare your method against those numbers.
+**Repository:** https://github.com/zcjhao/KVCompress-survey
 
-## Fixed setup (do not change between methods)
+The KV cache of a long prompt can outgrow the model itself: for Llama-3.1-8B it is 128 KiB per
+token, so 17 GB at 128K tokens next to 16 GB of weights. We survey the main ways to shrink it and
+test one method from three of the four families on the same model, benchmark and full-cache
+baseline, measuring accuracy, memory, batch-1 speed and batch throughput.
+
+Final paper and slides: `deliverables/T06_SLLM_Final_Paper.pdf` and `deliverables/T06_SLLM_Final_Presentation.pptx`.
+
+## Map of the field
+
+| Family | Idea | Methods surveyed | Tested here |
+|---|---|---|---|
+| Token eviction | Keep only the tokens that matter | StreamingLLM, H2O, SnapKV | **SnapKV** (official code + kvpress) |
+| KV quantization | Keep every token in fewer bits | FP8 KV cache, KIVI, KVQuant | **FP8**, **KIVI-4 / KIVI-2** (harness, official KIVI code, vLLM for FP8) |
+| Head-level | Full cache only for the heads that need it | DuoAttention | **DuoAttention** (functional port + official code) |
+| Sparse attention | Attend to a learned subset of blocks | NSA, Quest | Surveyed only: NSA needs a model trained with it |
+
+## Setup
 
 | | |
 |---|---|
-| Hardware | 1x A100 80GB (GCP `a2-ultragpu-1g`). Compare speed and energy only between runs on this GPU |
-| Model | `meta-llama/Llama-3.1-8B-Instruct`, BF16, SDPA attention |
-| Library | `kvpress==0.5.5` (all versions pinned in `requirements.lock.txt`) |
-| Accuracy benchmark | RULER, 13 tasks, greedy decoding, official string-match scoring |
-| Data | 32K, 64K and 128K: [`Jhc6880/ruler-long`](https://huggingface.co/datasets/Jhc6880/ruler-long), pinned to a commit in `scripts/common.py` |
-| Examples | `splits/ruler<length>_s0.json`: the first `--per-task` ids of each task. Baseline: 50/task at 32K and 64K, 20/task at 128K |
-| Speed benchmark | Batch size 1, random tokens, 128 decode tokens, median of 3 runs |
+| Model | `meta-llama/Llama-3.1-8B-Instruct`, BF16/FP16 |
+| Benchmark | RULER, 13 tasks, at 32K / 64K / 128K tokens, greedy decoding, RULER's string-match scoring |
+| Data | [`Jhc6880/ruler-long`](https://huggingface.co/datasets/Jhc6880/ruler-long), pinned commit in `scripts/common.py`; fixed example splits in `splits/` (50 per task at 32K/64K = 650 examples, 20 per task at 128K = 260), seed 0 |
+| Hardware | 1× NVIDIA A100-SXM4-80GB per run (GCP Spot, and RunPod for DuoAttention and quantization) |
+| Software | Pinned in `requirements*.lock.txt` (torch 2.14.1, transformers 5.2.0, kvpress 0.5.5; vLLM 0.35.0; official KIVI and DuoAttention envs pinned separately) |
+| Official code | SnapKV [`FasterDecoding/SnapKV@e216ddc`](https://github.com/FasterDecoding/SnapKV/tree/e216ddc84c5bd210378cbdbbba12ba02102aa640), DuoAttention [`mit-han-lab/duo-attention@fe93c31`](https://github.com/mit-han-lab/duo-attention/tree/fe93c314ae87306ef6629dc16713250b4718ffe7), KIVI [`jy-yuan/KIVI@876b4d2`](https://github.com/jy-yuan/KIVI/tree/876b4d2d08e3b1d5f70d0969c299d8c7c42ddfb6) |
 
-Baseline KV-cache size for this model: 32 layers × 8 KV heads × 128 dim × 2 (K, V) × 2 bytes
-= 128 KiB per token. That's 4 GiB at 32K tokens and 16 GiB at 128K, close to the 16 GB of weights.
+Accuracy comes from the shared harness (kvpress, or each method's code wired into the same
+RULER pipeline). Speed comes only from official implementations or vLLM, and each method is compared
+only with its own full cache, because the harnesses differ.
 
-## 1. Create the VM (from your laptop)
+## Repository map
 
-```bash
-bash infra/create_vm.sh            # Spot A100 80GB, us-central1-a
-gcloud compute ssh kv-a100 --zone us-central1-a
-```
+| Path | What it holds |
+|---|---|
+| `scripts/eval_ruler.py`, `scripts/common.py` | Shared RULER harness: loading, scoring, KV size, timing, memory, energy |
+| `scripts/presses/` | One file per method for the harness (`snapkv.py`, `fp8.py`, `kivi.py`, DuoAttention utilities) |
+| `scripts/kv_quant.py` | FP8 and KIVI-4/KIVI-2 quantized caches |
+| `scripts/snapkv_official/`, `scripts/eval_ruler_snapkv_official.py`, `scripts/bench_snapkv_official.py` | Official SnapKV selection code (ported to Transformers 5.2), its RULER run and speed bench |
+| `native_methods/duoattention/` | DuoAttention functional port with separate retrieval and streaming caches |
+| `scripts/*duoattention_official*`, `scripts/*kivi_official*`, `setup_*_official.sh` | Official DuoAttention and KIVI speed and throughput benches |
+| `scripts/vllm_*.py`, `run_vllm.sh`, `setup_vllm.sh` | vLLM full-cache check, FP8 KV capacity and throughput |
+| `baselines/` | Full-cache results (the reference for every comparison) |
+| `methods/<method>/` | Every run's `summary.json` and per-example `predictions.jsonl`, plus logs |
+| `reports/` | One report per method, with caveats, compute and per-task tables |
+| `splits/`, `data/` | Fixed example lists; scripts to regenerate the dataset |
+| `tests/` | CPU tests for the quantized caches, the SnapKV port and the DuoAttention port |
+| `infra/` | GCP VM creation and Spot-preemption supervisor |
+| `docs/harness.md` | Full harness guide: VM, environment, adding a method, step-by-step runs |
 
-If creation fails with "stockout", retry with `ZONE=us-central1-c`. Our project only has Spot
-A100 quota (1 GPU, us-central1). `GPU=l4` creates a cheap L4 for debugging at short lengths.
+## Results
 
-Costs (GCP list prices, Oct 2026; Spot prices can change):
+RULER accuracy (%), 32K / 64K / 128K. Full cache: **88.7 / 86.7 / 77.3**.
 
-| | GPU | CPU + RAM | Total |
+| Method | KV kept | Accuracy | Notes |
 |---|---|---|---|
-| A100 80GB Spot | $2.36/h | $0.68/h | about $3.04/h |
-| L4 Spot | $0.34/h | $0.09/h | about $0.42/h |
+| FP8 KV cache | 50% of bytes | 89.2 / 86.3 / 76.8 | vLLM at 32K: 88.8 vs 88.4 BF16 |
+| KIVI-4 | ~31% of bytes | 89.2 / 86.5 / 78.0 | |
+| KIVI-2 | ~19% of bytes | 86.1 / 80.4 / 64.2 | Fails on multi-key UUID retrieval at 128K |
+| SnapKV, sees the question (official) | 50% | 88.1 / 86.0 / 77.7 | |
+| SnapKV, sees the question (official) | 25% | 88.3 / 84.3 / see report | |
+| SnapKV, compressed before the question (kvpress) | 50% | 68.1 / 57.5 / 44.4 | |
+| SnapKV, compressed before the question (kvpress) | 25% | 46.4 / 36.2 / 30.0 | |
+| DuoAttention (port) | 50% of heads | 85.2 / 81.2 / 67.7 | Matched full control: 88.7 / 86.6 / 77.7 |
+| DuoAttention (port) | 25% of heads | 42.6 / 35.1 / 7.9 | |
 
-The 100 GB disk adds about $10/month and is billed while the VM is stopped, so delete the VM
-when you no longer need it.
+Speed, each method vs. its own full cache with official code (32K / 64K / 128K):
 
-## 2. Environment (on the VM)
+| Method | Batch-1 decode | Best batch throughput |
+|---|---|---|
+| SnapKV 50% / 25% | 0.98–1.38x | 1.9–2.0x / 3.5–3.9x |
+| DuoAttention 50% / 25% | 0.84–0.87x (prefill 1.37x at 128K) | 1.8–1.9x / 3.3–3.5x |
+| KIVI-4 / KIVI-2 | 0.47–0.81x / 0.48–0.69x | 1.5–1.6x / 1.8–1.9x |
+| FP8 in vLLM | 1.10–1.32x decode | 0.95–1.05x end to end (prefill dominates); KV pool 447K → 880K tokens |
+
+**Main findings**
+
+1. Eviction works only if it sees the question: SnapKV keeping 50% matches the full cache when the
+   question is in the prompt, and loses 21–33 points when the context is compressed first.
+2. 4-bit quantization (FP8, KIVI-4) is free in accuracy; 2-bit breaks on exact recall at 128K.
+3. Memory saved is not speed at batch 1. It pays off as a bigger batch: 1.5–3.9x throughput.
+
+Details, per-task tables and caveats: [`baselines/README.md`](baselines/README.md) and the reports
+in [`reports/`](reports/): `snapkv-official-report.md`, `kv-quant-method-report.md`,
+`duoattention-method-report.md`, `official-duoattention-kivi-efficiency.md` and
+`official-throughput.md`.
+
+## How to rerun
+
+Environment (on a machine with one A100-80GB):
 
 ```bash
 git clone https://github.com/zcjhao/KVCompress-survey && cd KVCompress-survey
-bash setup_env.sh --locked     # installs exactly requirements.lock.txt
-source .venv/bin/activate
-hf auth login                  # accept the Llama 3.1 licence on Hugging Face first
+bash setup_env.sh --locked && source .venv/bin/activate   # exact versions from requirements.lock.txt
+hf auth login                                             # accept the Llama 3.1 licence first
 ```
 
-## 3. Run experiments
+**Main result (full cache vs. SnapKV, RULER 32K):**
 
 ```bash
-tmux new -s run                              # keeps the run alive if SSH disconnects
-PRESS=snapkv RATIO=0.5 bash run_method.sh    # smoke test, latency sweep, RULER 32K/64K/128K; then powers the VM off
+PRESS=none RATIO=0 bash run_method.sh          # full-cache baseline: latency + RULER 32K/64K/128K
+PRESS=snapkv RATIO=0.5 bash run_method.sh      # SnapKV compressed before the question (kvpress)
+python scripts/eval_ruler_snapkv_official.py --context-length 32768 --per-task 50 --compression-ratio 0.5   # SnapKV that sees the question
 ```
 
-`run_method.sh` lists the individual commands if you want to run one step at a time.
-`PRESS=none RATIO=0` reproduces the baseline (already done; don't rerun it). For the full workflow,
-follow [Benchmarking a method, step by step](#benchmarking-a-method-step-by-step).
+Each run writes `results/<run>/summary.json` (accuracy overall and per task) and `predictions.jsonl`;
+compare with the committed folders under `baselines/` and `methods/`. 32K takes about 50 minutes
+per setting; the full 32K/64K/128K run about 6 hours.
 
-Time on the A100, per method setting: 32K at 50/task about 50 min, 64K about 2 h, 128K at 20/task
-about 2.5 h; about $3 per hour on Spot.
-
-## Running on Spot
-
-Spot VMs get preempted; in our baseline run that happened twice in 6 hours, roughly every 30-40
-minutes at first. Nothing is lost: the VM stops with its disk intact, and every script resumes from
-the last finished example. To resume automatically, run the supervisor on your laptop and leave the
-laptop awake. `RUN` is the command it relaunches, the same one you started:
+Other methods:
 
 ```bash
-RUN="PRESS=snapkv RATIO=0.5 bash run_method.sh" nohup bash infra/supervise.sh > supervise.log 2>&1 &   # VM=..., ZONE=... to override
+PRESS=fp8 RATIO=0.5 bash run_method.sh                    # FP8; PRESS=kivi RATIO=0.75 / 0.875 for KIVI-4 / KIVI-2
+python -m native_methods.duoattention.runner --mode native --context-length 32768 --per-task 50 \
+    --compression-ratio 0.5 --chunk-size 512 --out results   # DuoAttention (see methods/duoattention_r0.5/README.md)
+bash setup_duoattention_official.sh && bash scripts/run_duoattention_official.sh   # official DuoAttention speed
+bash setup_kivi_official.sh && bash scripts/run_kivi_official.sh                   # official KIVI speed
+bash scripts/run_throughput_official.sh                   # batch throughput, all three official codes
+bash setup_vllm.sh && bash run_vllm.sh                    # vLLM full-cache check and FP8 KV
+python -m unittest discover -s tests -v                   # CPU tests
 ```
 
-It checks the VM every 2 minutes. When the VM has been preempted, it restarts the VM (retrying if
-Spot capacity is sold out) and relaunches the run in tmux. It exits when the VM stops for any other
-reason, which normally means the script finished and powered it off.
+`docs/harness.md` covers the VM, Spot preemption and adding a new method.
 
-By hand instead: `gcloud compute instances start kv-a100 --zone us-central1-a`, SSH in, and run the
-same command again in tmux.
+## Compute
 
-## 4. Collect results and delete the VM
+All runs used one A100-SXM4-80GB at a time. About 100 A100-hours went into the results above:
+quantization 22 (incl. vLLM), DuoAttention 43, official SnapKV 7, kvpress SnapKV about 22, baseline
+about 6, official DuoAttention/KIVI speed 1.3. The batch-throughput sweep and the 25% official
+SnapKV run on 2026-12-16/17 add about 9 VM-hours. Per-run `compute_hours` are in each `summary.json`;
+each report has its own compute section.
 
-```bash
-gcloud compute instances start kv-a100 --zone us-central1-a     # if the script powered it off
-gcloud compute ssh kv-a100 --zone us-central1-a --command "grep -a '=== \|Traceback' KVCompress-survey/results/run_*.log"
-gcloud compute scp --recurse kv-a100:~/KVCompress-survey/results ./results --zone us-central1-a
-gcloud compute instances delete kv-a100 --zone us-central1-a    # stops the disk charge too
-```
+## Licenses
 
-`results/` is in `.gitignore`, so nothing there gets pushed: move the run folders you want to keep
-into `baselines/` or `methods/` by hand, then commit them. Don't push to `main` directly: work on
-your own branch off `main` (e.g. `git checkout -b snapkv main`), push it, and merge it through a
-pull request.
-For a method, commit both `summary.json` and `predictions.jsonl` under `methods/<press>_r<ratio>/`,
-one folder per run as in `baselines/` (e.g. `methods/snapkv_r0.5/ruler32768_.../`). The latency run
-writes only `summary.json`. For the paper's compute statement, use the VM's running time from
-`gcloud compute operations list --filter="targetLink~kv-a100"`; `compute_hours` in each summary
-counts only time spent on examples.
+Our code is under the [MIT License](LICENSE). Third-party parts keep their own licenses:
+the SnapKV selection code (`scripts/snapkv_official/LICENSE`) and the DuoAttention head pattern
+(`assets/duoattention_pattern/LICENSE`). The model is under the Llama 3.1 Community License (not
+redistributed here). The RULER data is generated with NVIDIA's RULER (Apache-2.0); its QA tasks use
+SQuAD and HotpotQA (CC BY-SA 4.0).
 
-## What each run records
+## Contributions
 
-`results/<run>/predictions.jsonl`, one line per example:
+- **Jiahao Chen Zhou:** RULER harness and dataset, full-cache baseline, SnapKV (kvpress and official
+  code, question-aware vs. question-blind), official-code speed and batch-throughput benchmarks for
+  SnapKV, DuoAttention and KIVI, reviews, slides.
+- **Lin Zhang:** DuoAttention (functional port with separate retrieval and streaming caches, matched
+  full control, RULER at 50% and 25%, memory, latency and throughput), NSA and the eight-paper survey,
+  comparison with the DuoAttention paper.
+- **Leah Li:** KV quantization (FP8, KIVI-4, KIVI-2 caches and tests, RULER and latency), vLLM
+  full-cache check and FP8 KV capacity and throughput, compute summary.
 
-- **Example:** sample id, task, score, model output, reference answers
-- **Tokens:** context, question and output token counts
-- **KV cache kept after compression:** in tokens and in bytes
-- **Time:** prefill, TTFT, TPOT and total latency
-- **Memory and energy:** peak GPU memory, GPU energy (J)
+## AI tool use
 
-`results/<run>/summary.json`:
+- Claude Code (Anthropic) was used to write and review benchmark scripts (harness, official-code
+  benches, vLLM scripts), to run experiments on the GPU VMs, to draft report sections and slides, and
+  to review pull requests.
+- GPT-6.2 Astra was used to assist with the DuoAttention experiments and report organization.
 
-- **Accuracy:** overall and per task
-- **Means** of the per-example metrics
-- **Run details:** press settings, dataset commit and split file, GPU-hours (across resumes)
-- **Environment:** GPU, driver and package versions
-
-`results/latency_*/summary.json`, per context length:
-
-- TTFT, TPOT, KV size and peak memory
-- Prefill energy, and decode energy per token
-
-## Adding a method
-
-Add one file, `scripts/presses/<name>.py`, with a `build(compression_ratio)` function that returns
-a kvpress press (example in `scripts/presses/__init__.py`), then run the same commands with
-`--press <name> --compression-ratio <r>`. Each method has its own file, so branches for different
-methods don't conflict.
-
-Methods that change how the cache is *stored* rather than which tokens it keeps (KV quantization)
-are not presses: their file's `build()` returns `None`, and a second function,
-`build_cache(compression_ratio, config)`, returns the cache to use for each request
-(see `scripts/presses/fp8.py`, `scripts/presses/kivi.py` and `scripts/kv_quant.py`).
-
-To score the same examples as the baseline, use the same `--context-length` and `--per-task`
-(50 at 32K and 64K, 20 at 128K). `eval_ruler.py` always loads `Jhc6880/ruler-long` at the commit
-pinned in `scripts/common.py` and takes the first `--per-task` ids of each task from the committed
-`splits/` file, so a smaller `--per-task` gives a subset of the baseline's examples. Don't change
-the dataset revision or the split files; the script refuses to run if they don't match.
-
-Note: the kvpress pipeline compresses the context *before* it sees the question
-(query-agnostic compression). SnapKV's paper chooses tokens using the question, so expect
-lower SnapKV scores here than the paper reports. Mention this in the comparison.
-
-**Check the KV-size numbers for your method.** `cache_bytes()` in `scripts/common.py` only counts
-the cache's regular key/value tensors, which is right for token eviction (e.g. SnapKV) but can be
-wrong for other kinds of methods. Quantized caches keep most of their data elsewhere, and kvpress's
-head-wise presses (e.g. DuoAttention) only mask entries rather than freeing them. Before a full run,
-check in your smoke test that the reported KV size matches what your method should keep, and fix
-the measurement or note the limitation in the write-up if it doesn't.
-
-## Benchmarking a method, step by step
-
-Example: SnapKV at compression ratio 0.5. The team has one A100, so runs happen one at a time.
-
-1. **Branch (laptop):** `git checkout -b snapkv main`.
-2. **Add the press:** create `scripts/presses/snapkv.py` (see [Adding a method](#adding-a-method)).
-   Commit and push the branch so the VM can check it out.
-3. **VM and environment:** sections 1 and 2, then `git checkout snapkv` on the VM.
-4. **Smoke test (VM):**
-   `cd scripts && python eval_ruler.py --context-length 32768 --per-task 1 --press snapkv --compression-ratio 0.5`.
-   In `results/ruler32768_Llama-3.1-8B-Instruct_snapkv_r0.5_s0/predictions.jsonl`, `kv_cache_tokens`
-   should be about half of `context_tokens`; if they are equal, the press isn't compressing. The full
-   run reuses these examples.
-5. **Full run (VM):** `tmux new -s run`, then `PRESS=snapkv RATIO=0.5 bash run_method.sh`. It runs
-   the smoke test, latency sweep and RULER runs with your press, logs to `results/run_snapkv_r0.5.log`, and
-   powers the VM off at the end. Expect roughly 6 h and $17 per ratio (the baseline took 5.7
-   A100-hours). If you use the supervisor, pass the same command:
-   `RUN="PRESS=snapkv RATIO=0.5 bash run_method.sh" nohup bash infra/supervise.sh > supervise.log 2>&1 &`.
-6. **Collect (laptop):** section 4, but grep `run_snapkv_r0.5.log` for `=== snapkv_r0.5\|Traceback`.
-   Note the VM's running time for the compute statement before deleting the VM.
-7. **Commit (laptop):**
-   ```bash
-   mkdir -p methods/snapkv_r0.5
-   mv results/ruler*_snapkv_r0.5_s0 results/latency_*_snapkv_r0.5 methods/snapkv_r0.5/
-   git add scripts/presses/snapkv.py methods/snapkv_r0.5
-   git commit -m "SnapKV r0.5 results" && git push -u origin snapkv
-   ```
-   Then open a pull request into `main`.
-8. **Compare** against [`baselines/`](baselines/README.md), reading its caveats first (cwe near 0,
-   noise at 128K, flat TPOT, TTFT mostly prefill).
-
-For another ratio, repeat steps 5-7 with a different `RATIO` and `methods/snapkv_r<ratio>/`.
-
-## Regenerating the long-context data
-
-Only needed to extend or audit the dataset; the uploaded copy is the reference.
-`data/generate_ruler.sh` runs NVIDIA's RULER (pinned commit) on CPU, and
-`data/build_hf_dataset.py` converts and uploads it. Never regenerate `splits/`: that would change
-which examples everyone scores.
+All code was reviewed by the team, and every number comes from our own runs committed under
+`baselines/` and `methods/`.
