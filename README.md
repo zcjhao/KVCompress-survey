@@ -148,7 +148,7 @@ SQuAD and HotpotQA (CC BY-SA 4.0).
 
 - **Jiahao Chen Zhou:** RULER harness and dataset, full-cache baseline, SnapKV (kvpress and official
   code, question-aware vs. question-blind), official-code speed and batch-throughput benchmarks for
-  SnapKV, DuoAttention and KIVI, reviews, slides.
+  SnapKV, DuoAttention and KIVI, and GCP infrastructure.
 - **Lin Zhang:** DuoAttention (functional port with separate retrieval and streaming caches, matched
   full control, RULER at 50% and 25%, memory, latency and throughput), NSA and the eight-paper survey,
   comparison with the DuoAttention paper.
@@ -157,4 +157,7 @@ SQuAD and HotpotQA (CC BY-SA 4.0).
 
 ## AI tool use
 
-- Structure and design were human-generated; implementation was AI-assisted with Claude and GPT and reviewed by humans, they were also used to proofread report and slides.
+- The research questions, method choices, experimental design and the interpretation of results were
+  decided by the team.
+- AI coding assistants (Claude Code by Anthropic, and GPT models by OpenAI) helped implement scripts.
+- AI was also used to proofread and check grammar, as well as generating plots.

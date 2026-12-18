@@ -1,0 +1,653 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{newtxmath}
+\usepackage{fontspec}
+\setmainfont{texgyretermes}[Extension=.otf,UprightFont=*-regular,BoldFont=*-bold,ItalicFont=*-italic,BoldItalicFont=*-bolditalic]
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
+\usetikzlibrary{plotmarks}
+\usepackage[hidelinks]{hyperref}
+\usepackage{url}
+
+\newcommand{\x}{$\times$}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+\begin{document}
+
+\title{What Does a Smaller KV Cache Cost?\\A Survey and Controlled Benchmark of\\Long-Context KV-Cache Compression}
+
+\author{
+\IEEEauthorblockN{Jiahao Chen Zhou (jc6980), Lin Zhang (lz3145), Leah Li (ql2481)}
+\IEEEauthorblockA{COMS 6998 Scaling LLMs, Fall 2026, Team T06 (Theme 6)\\
+Columbia University, New York, NY\\
+Code, data and results: \url{https://github.com/zcjhao/KVCompress-survey}}
+}
+
+\maketitle
+
+\begin{abstract}\mdseries
+At a 128K-token context, the key--value (KV) cache of an 8B-parameter model (17\,GB) is larger than its weights (16\,GB). Many methods shrink this cache, but their papers use different models, benchmarks and baselines, so the results are hard to compare. We survey eight methods in four families: token eviction, quantization, head-level retention and sparse attention. We then test methods from the first three families (SnapKV, FP8, KIVI and DuoAttention) on one model, Llama-3.1-8B-Instruct, with one benchmark, all 13 RULER tasks at 32K, 64K and 128K tokens. Speed is compared only with each method's official code or in vLLM. We report four findings. (1)~Eviction works only if it sees the question. Keeping 25\% of the cache, SnapKV loses at most 3.3 points when the question is in the prompt, but 42--50 points when the context is compressed before the question arrives. (2)~FP8 and 4-bit KIVI cost no measurable accuracy. 2-bit KIVI loses 13 points at 128K, mostly on multi-key retrieval. (3)~DuoAttention, which fixes in advance which heads keep the full history, loses 3.5--10 points at 50\% of the cache and collapses at 25\%. (4)~A smaller cache rarely speeds up a single request. It pays off when the freed memory holds a larger batch, which raises decode throughput by 1.5--3.9\x. Each run used one NVIDIA A100-80GB, for about 110 GPU-hours in total.
+\end{abstract}
+
+\begin{IEEEkeywords}\mdseries
+KV cache, long context, eviction, quantization, LLM inference, RULER
+\end{IEEEkeywords}
+
+%=====================================================================
+\section{Introduction}
+%=====================================================================
+
+Serving a long prompt has two costs: computing the prompt once (prefill), and then storing its keys and values and reading them at every decoding step. This stored state is the KV cache, and it grows with every token. Llama-3.1-8B has 32 layers and uses grouped-query attention (GQA)~\cite{ainslie2023gqa} with 8 KV heads of dimension 128. In BF16 it stores $2\times32\times8\times128\times2 = 131{,}072$ bytes (128\,KiB) per token. At 128K tokens that is 17\,GB, more than the 16\,GB of weights. The cache therefore limits how many requests fit on a GPU, and at long context it is a large share of the bytes read at each decoding step.
+
+Compression methods fall into four families. \emph{Token eviction} keeps only the tokens judged important~\cite{xiao2024streamingllm,zhang2023h2o,li2024snapkv}. \emph{Quantization} keeps every token in fewer bits~\cite{liu2024kivi,hooper2024kvquant}. \emph{Head-level} methods keep the full history only for the attention heads that need it~\cite{xiao2025duoattention}. \emph{Sparse attention} reads only part of the context at each step~\cite{yuan2025nsa,tang2024quest}. Each paper reports gains, but on its own model, benchmark, baseline and kernels. A ``3\x\ speedup'' in one paper cannot be compared with ``no accuracy loss'' in another.
+
+This project asks three questions. How much accuracy does each family lose at a given memory budget? Which kinds of task break which methods? When does a smaller cache make the system faster? To answer the first two, we fix the model, examples, decoding and scoring, and change only the cache. To answer the third, we compare each method with a full cache running in the same code.
+
+\textbf{Contributions.}
+\begin{itemize}
+\item A controlled RULER comparison of SnapKV (two variants), FP8, KIVI-4, KIVI-2 and DuoAttention at 32K, 64K and 128K tokens, with 1,560 examples per configuration (Section~\ref{sec:results}).
+\item Evidence that \emph{when} a cache is compressed can matter more than \emph{how}. With 25\% of the cache kept at 32K, SnapKV scores 88.3 if it sees the question and 46.4 if it does not.
+\item Speed measurements with official code and vLLM, which show that saved memory becomes batch throughput rather than lower single-request latency, and why (Section~\ref{sec:speed}).
+\item A public repository with pinned versions, fixed example splits, per-example predictions and scripts to rerun the experiments.
+\end{itemize}
+
+\subsection{What changed since the proposal}
+We proposed to run every method in NVIDIA's kvpress library~\cite{kvpress} and to measure accuracy, memory and latency there. Four things changed.
+\begin{enumerate}
+\item \textbf{Speed moved to official code and vLLM.} Following reviewer feedback, we use kvpress only for accuracy. Our speed comparisons come from each method's official code (SnapKV, DuoAttention, KIVI) or from vLLM~\cite{kwon2023vllm} (FP8).
+\item \textbf{We added question-aware SnapKV.} At the midterm, SnapKV in kvpress lost 21--33 points with 50\% of the cache kept. We found that kvpress compresses the context \emph{before} the question is appended. We therefore ported the official SnapKV selection code and reran it with the question in the prompt.
+\item \textbf{We wrote a separate cache for DuoAttention.} The kvpress version masks the entries it drops but keeps them in memory, so it saves nothing. Our port stores the two kinds of heads in separate caches and frees the dropped entries.
+\item \textbf{The scope changed.} At the reviewer's request we added the 25\% budget and a vLLM check of the baseline. We also added a batch-throughput sweep. NSA is surveyed but not run, as agreed with the reviewer, because it needs a model trained with it.
+\end{enumerate}
+
+%=====================================================================
+\section{Background}
+%=====================================================================
+
+\subsection{Attention and the KV cache}
+In a decoder-only transformer, each layer projects every token into a query, a key and a value. To generate token $t$, the model needs the keys and values of all earlier tokens. Recomputing them would mean processing the whole sequence again at every step, so they are stored in the KV cache. Its size in bytes is
+\begin{equation}
+  M_{\text{KV}} = 2 \cdot L \cdot H_{kv} \cdot d \cdot b \cdot T \cdot B ,
+\end{equation}
+for $L$ layers, $H_{kv}$ KV heads of dimension $d$, $b$ bytes per element, $T$ tokens and batch size $B$. GQA already cuts $H_{kv}$ from 32 to 8 in Llama-3.1-8B. Of the methods we test, eviction reduces $T$, quantization reduces $b$, and head-level retention reduces $T$ for some of the heads.
+
+\subsection{Prefill and decode}
+\emph{Prefill} processes the whole prompt in parallel. It is limited by compute, and its attention cost grows quadratically with $T$. Prefill determines the time to first token (TTFT). \emph{Decode} then generates one token at a time, and each step reads all the weights and the whole KV cache. Decode determines the time per output token (TPOT).
+
+An A100 reads about 2\,TB/s. At that rate, one decode step spends about 8\,ms reading the 16\,GB of weights, plus about 2\,ms for a 32K-token cache (4.3\,GB) or 9\,ms for a 128K-token cache (17\,GB). The weights are read once per step for the whole batch, while every sequence has its own cache to read. A smaller cache can therefore help in two ways. It shortens each step, but only if reading the cache is a large part of the step time. It also leaves room for a larger batch, which spreads the cost of reading the weights over more sequences.
+
+\subsection{Where compression happens}
+SnapKV, KIVI and FP8 compress a cache that prefill has already built. StreamingLLM, H$_2$O and DuoAttention drop entries as tokens arrive. NSA is trained to be sparse from the start.
+
+A second distinction matters more for our results: whether the \emph{question} is known when the cache is compressed. In single-turn use it is, because the question is usually at the end of the prompt. When one cached document serves several questions, as in multi-turn chat or prefix caching, the cache is built before later questions are seen.
+
+\subsection{Long-context evaluation}
+RULER~\cite{hsieh2024ruler} is a synthetic benchmark with configurable length. Its 13 tasks fall into four groups:
+\begin{itemize}
+\item \emph{Needle in a haystack} (niah, 8 tasks) hides key--value pairs in distractor text and asks for one or more values. In the \emph{single} tasks there is one needle. In the \emph{multikey} tasks there are many similar needles and the question asks for one. In the hardest, niah\_multikey\_3, every key and value is a UUID (a 36-character identifier).
+\item \emph{Variable tracking} (vt) follows chains of assignments.
+\item \emph{Aggregation} (cwe, fwe) asks for the most common or most frequent words.
+\item \emph{Question answering} (qa\_1 from SQuAD, qa\_2 from HotpotQA) asks a question about documents hidden among others.
+\end{itemize}
+Scoring looks for exact strings, so a nearly correct UUID earns nothing. This makes RULER a strict test for lossy caches.
+
+%=====================================================================
+\section{Taxonomy of KV-cache compression}\label{sec:taxonomy}
+%=====================================================================
+
+We group methods by \emph{what they remove}. Fig.~\ref{fig:taxonomy} summarizes the four families.
+
+\begin{figure}[t]
+\centering
+\footnotesize
+\begin{tabular}{@{}P{1.55cm}P{2.35cm}P{3.6cm}@{}}
+\toprule
+Family & Removes & Core papers (tested in \textbf{bold})\\
+\midrule
+Token eviction & whole tokens, all bits & StreamingLLM~\cite{xiao2024streamingllm}, H$_2$O~\cite{zhang2023h2o}, \textbf{SnapKV}~\cite{li2024snapkv}\\\addlinespace[2pt]
+Quantization & bits of every token & \textbf{FP8}~\cite{micikevicius2022fp8}, \textbf{KIVI}~\cite{liu2024kivi}, KVQuant~\cite{hooper2024kvquant}\\\addlinespace[2pt]
+Head-level & history, for some heads & \textbf{DuoAttention}~\cite{xiao2025duoattention}\\\addlinespace[2pt]
+Sparse attention & reads, not storage & Quest~\cite{tang2024quest}, NSA~\cite{yuan2025nsa}\\
+\bottomrule
+\end{tabular}
+\caption{Taxonomy. Eviction and head-level methods shrink storage by dropping entries. Quantization shrinks every entry. Sparse attention mostly reduces what is read per step.}
+\label{fig:taxonomy}
+\end{figure}
+
+\subsection{Token eviction}
+\textbf{StreamingLLM}~\cite{xiao2024streamingllm} builds on the observation that the first few tokens receive high attention whatever their content (``attention sinks''). Keeping these sinks and a rolling window of recent tokens keeps generation stable over millions of tokens. Everything in between is lost, so the model cannot retrieve facts from the middle of a long document.
+
+\textbf{H$_2$O}~\cite{zhang2023h2o} keeps recent tokens and ``heavy hitters,'' the tokens with the most accumulated attention so far. It assumes that past attention predicts future use, so a token that is ignored early cannot come back when a later question needs it. It also needs the full attention matrix, which fast kernels such as FlashAttention~\cite{dao2023flashattention2} never store. This makes it expensive at 128K.
+
+\textbf{SnapKV}~\cite{li2024snapkv} selects tokens once, after prefill, in three steps. First, for each head, it adds up the attention that the last 32 prompt tokens (the \emph{observation window}) pay to every earlier token. Second, it averages each score with its neighbors (kernel size 5), so that the tokens around an important one are kept too. Third, it keeps the highest-scoring positions plus the window itself. If the question is in the window, it guides the selection. We test SnapKV to represent eviction because it needs attention scores only for the window, runs on standard kernels afterwards, and has official code.
+
+\subsection{Quantization}
+\textbf{FP8} stores each element in 8 bits~\cite{micikevicius2022fp8}, which halves the cache. We use the E4M3 format with a fixed scale of 1.0, which needs no calibration and is available in vLLM.
+
+\textbf{KIVI}~\cite{liu2024kivi} uses 2 or 4 bits. It builds on the observation that keys have a few channels with unusually large values, while values do not. It therefore quantizes keys per channel and values per token, in groups of 32, with a scale and zero point for each group. A buffer of up to 128 recent tokens stays in full precision. KIVI needs no tuning.
+
+\textbf{KVQuant}~\cite{hooper2024kvquant} reaches 3 bits with less than 0.1 perplexity loss. It quantizes keys before the rotary position embedding (RoPE), spaces its quantization levels unevenly, and stores outliers separately. In exchange, it needs calibration for each model and custom kernels. We test FP8 because a serving engine supports it, and KIVI because it needs no calibration and has official code.
+
+\subsection{Head-level retention}
+\textbf{DuoAttention}~\cite{xiao2025duoattention} finds that only some heads (\emph{retrieval heads}) need the full context. The others (\emph{streaming heads}) attend mainly to the first few and the most recent tokens. It learns a score for each KV head on a synthetic passkey task, with the model frozen. The highest-scoring heads keep the full cache, and the rest keep the first 128 and the last 256 tokens. The split is fixed for each model and does not depend on the input. Under GQA, the four query heads that share a KV head must share one decision.
+
+\subsection{Sparse attention}
+\textbf{Quest}~\cite{tang2024quest} stores the whole cache in pages. At each step it estimates which pages matter for the current query and reads only those. It saves bandwidth, not capacity.
+
+\textbf{NSA}~\cite{yuan2025nsa} trains the model with three attention branches, combined by learned gates: summaries of token blocks, a few selected blocks in full detail, and a sliding window. Because the model must be trained this way, NSA cannot be applied to Llama-3.1, and we only survey it.
+
+\subsection{Why we test these methods}
+The project guidelines ask for at least one method from each of three families. SnapKV, KIVI and DuoAttention have official code and work on an existing GQA model. They also make different choices: SnapKV picks tokens for each prompt, KIVI keeps every token, and DuoAttention picks heads in advance. We add FP8 because it is the one compressed cache here that we can run in a serving engine.
+
+%=====================================================================
+\section{Literature comparison}\label{sec:lit}
+%=====================================================================
+
+Table~\ref{tab:lit} compares the eight core papers. The results are as each paper reports them, so they are not comparable with each other. Section~\ref{sec:discussion} compares them with our measurements.
+
+\begin{table*}[t]
+\centering
+\footnotesize
+\caption{Literature comparison of the core papers. ``Decided'' is when the method decides what to compress. Reported results are from each paper's own setup.}
+\label{tab:lit}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}P{1.95cm}P{1.45cm}P{3.0cm}P{1.8cm}P{4.0cm}P{3.75cm}@{}}
+\toprule
+Paper & Family & Mechanism & Decided & Reported result & Limitation \\
+\midrule
+Streaming\-LLM~\cite{xiao2024streamingllm} (ICLR'24) & Eviction & Keep sink tokens and a rolling recent window, all heads & Continuously, fixed rule & Stable perplexity over 4M-token streams; up to 22.2\x\ faster than sliding-window recomputation & Middle of the context is lost; no long-range retrieval \\\addlinespace[2pt]
+H$_2$O~\cite{zhang2023h2o} (NeurIPS'23) & Eviction & Keep recent tokens and tokens with the largest accumulated attention & Continuously, during decode & Up to 3\x\ throughput vs.\ FlexGen on OPT; 1.9\x\ latency at equal batch & Needs the attention matrix (no fused kernels); evicted tokens cannot return \\\addlinespace[2pt]
+SnapKV~\cite{li2024snapkv} (NeurIPS'24) & Eviction & Score with the last 32 prompt tokens, average-pool, top-$k$ per head & Once, after prefill & 3.6\x\ generation speed and 8.2\x\ memory efficiency at 16K; near-full LongBench & Depends on the prompt tail; tokens are chosen for one question, so reuse for another is risky \\\addlinespace[2pt]
+KIVI~\cite{liu2024kivi} (ICML'24) & Quantization & 2-bit keys per channel, values per token, group 32, 128-token FP16 buffer & Per group, as tokens arrive & 2.6\x\ less peak memory; up to 4\x\ batch; 2.35--3.47\x\ throughput & Scales and buffer limit savings; needs fused kernels to be fast \\\addlinespace[2pt]
+KVQuant~\cite{hooper2024kvquant} (NeurIPS'24) & Quantization & Per-channel keys before RoPE, uneven levels, outliers stored separately & Offline calibration & $<$0.1 perplexity loss at 3 bits; 1M tokens on one A100 for LLaMA-7B & Calibration and custom kernels; evaluated on perplexity, not retrieval \\\addlinespace[2pt]
+DuoAttention~\cite{xiao2025duoattention} (ICLR'25) & Head-level & Full cache for retrieval heads; first 128 + last 256 tokens for streaming heads & Offline, learned gates & RULER within 0.7 points of full at 50\% (Llama-3-8B-1048K); up to 1.50\x\ GQA decode & Fixed split; retrieval-head cache still grows; GQA forces shared decisions \\\addlinespace[2pt]
+Quest~\cite{tang2024quest} (ICML'24) & Sparse & Score pages by key min/max bounds; read the top pages & Every step, per query & 7.03\x\ self-attention vs.\ FlashInfer at 32K; 2.23\x\ end-to-end & Saves reads, not storage; full cache must fit \\\addlinespace[2pt]
+NSA~\cite{yuan2025nsa} (ACL'25) & Sparse & Trained gated mix of compressed, selected and sliding-window attention & Learned in pretraining & LongBench 0.469 vs.\ 0.437 full; 9.0\x\ forward, 6.0\x\ backward attention at 64K & Requires pretraining with NSA; cannot be applied to an existing model \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+Three patterns stand out. First, the speed claims use different baselines, such as FlexGen, recomputation or FlashInfer, and several cover only attention or decoding rather than a whole request. Second, the accuracy claims mostly use perplexity or LongBench. In Table~\ref{tab:lit}, only DuoAttention reports RULER at 128K, and on a different model. Third, SnapKV is evaluated with the question inside the prompt, which leaves open what happens when the cache is built first. Our experiments target these gaps.
+
+%=====================================================================
+\section{Experimental setup}\label{sec:setup}
+%=====================================================================
+
+\subsection{Model, data and examples}
+All runs use \texttt{meta-llama/Llama-3.1-8B-Instruct}~\cite{grattafiori2024llama3}, which supports 128K tokens. Accuracy runs use BF16. The official KIVI and DuoAttention speed benchmarks use FP16. We generated the RULER data with NVIDIA's scripts and published it as \texttt{Jhc6880/ruler-long}.
+
+We chose one fixed list of examples per length with seed~0: 50 per task at 32K and 64K (650 examples each) and 20 per task at 128K (260). Every method runs on exactly these 1,560 examples, with the same prompts, greedy decoding and output limits. Scoring follows RULER. For the two QA tasks, an answer scores 1 if it contains any of the reference answers. For the other tasks, the score is the fraction of reference strings found in the output.
+
+\subsection{Seeds and uncertainty}
+Decoding is greedy, so the main source of noise is the choice of examples. Treating scores as binomial, the overall accuracy has a standard error of about $\pm$1.3 points at 32K and 64K and $\pm$2.6 at 128K. For a single task it is about $\pm$6 and $\pm$10 points. We treat overall differences of up to two standard errors as ties. At 128K we read a per-task difference as real only if it is large or also appears at other lengths. We ran one seed.
+
+\subsection{Methods and settings}
+Table~\ref{tab:methods} lists the configurations. ``KV kept'' is the size of the stored cache in bytes, including scales and full-precision buffers, as a fraction of the full cache. We call SnapKV \emph{question-aware} (SnapKV-Q) when the question is in the prompt at compression time, and \emph{question-blind} (SnapKV-B) when it is not.
+
+\begin{table}[t]
+\centering
+\footnotesize
+\caption{Tested configurations. KIVI keeps more than its nominal 25\% and 12.5\% because of scales, zero points and the full-precision buffer.}
+\label{tab:methods}
+\begin{tabular}{@{}P{2.05cm}P{0.95cm}P{4.4cm}@{}}
+\toprule
+Method & KV kept & Implementation and settings \\
+\midrule
+Full cache & 100\% & HF Transformers 5.2, SDPA \\\addlinespace[2pt]
+SnapKV, question-aware & 50\%, 25\% & Official selection code ported to Transformers 5.2; window 32, kernel 5; context and question prefilled together \\\addlinespace[2pt]
+SnapKV, question-blind & 50\%, 25\% & kvpress 0.5.5; window 64, kernel 5; context compressed before the question is appended \\\addlinespace[2pt]
+FP8 & 50\% & E4M3, scale 1.0, our cache; checked against vLLM's FP8 \\\addlinespace[2pt]
+KIVI-4 / KIVI-2 & 31\% / 19\% & Our cache; keys per channel, values per token, group 32, buffer 128 \\\addlinespace[2pt]
+DuoAttention & 50\%, 25\% & Our port with two physical caches; released head scores; first 128 and last 256 tokens \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{SnapKV port.} The official code (commit e216ddc) patches Transformers 4.37, which cannot load Llama-3.1. We kept its selection function and called it from Transformers 5.2. We made one change. The official code expands the 8 KV heads to 32 before caching, which would make its cache four times larger than our baseline's. We instead average the scores of the four query heads that share a KV head. Without GQA, our port matches the official code bit for bit.
+
+\subsection{Baseline and quality checks}
+The full cache scores 88.7, 86.7 and 77.3 at 32K, 64K and 128K. We checked this baseline and our implementations in four ways.
+\begin{itemize}
+\item \textbf{Baseline in vLLM.} Given the same 650 prompts at 32K, vLLM scores 88.4, and 99.1\% of the examples get the same score.
+\item \textbf{FP8 in vLLM.} vLLM's own FP8 cache scores 88.8, against 89.2 for ours.
+\item \textbf{DuoAttention control.} With every head set to keep the full history, our port scores 88.7, 86.6 and 77.7, within 0.4 points of the baseline.
+\item \textbf{Unit tests.} CPU tests cover the quantized caches, the SnapKV port and the DuoAttention port.
+\end{itemize}
+One task, cwe, is near zero at 64K and 128K even with the full cache, so it cannot separate methods there. We keep it in the averages so that they remain the standard 13-task score.
+
+\subsection{Speed measurements}
+We measure speed separately from accuracy, with each method's official code:
+\begin{itemize}
+\item \textbf{SnapKV:} the official selection code in our port.
+\item \textbf{DuoAttention:} the authors' efficiency benchmark, static cache and kernels (commit fe93c31).
+\item \textbf{KIVI:} the authors' model class and CUDA kernels (commit 876b4d2), with Transformers 4.43 as they require.
+\item \textbf{FP8:} vLLM 0.35, the only engine we used that serves one of our compressed caches.
+\end{itemize}
+These setups differ, so absolute times cannot be compared across methods. We always divide by a full cache running \emph{in the same code}, and report that ratio.
+
+We measure two things. \emph{Batch-1 latency} is the TTFT and TPOT of a single synthetic prompt of 32K, 64K or 128K tokens. \emph{Batch throughput} is the number of tokens decoded per second across the batch. We double the batch size until memory runs out.
+
+The KIVI and SnapKV benchmarks prefill the whole batch in one pass. This runs out of memory on temporary activations long before the compressed cache fills the GPU. We therefore prefill one sequence and copy its compressed cache across the batch (\emph{replicated prefill}), which mimics a server that prefills requests one at a time. DuoAttention already prefills in chunks, so it does not need this.
+
+\subsection{Hardware, software and compute}
+Every run used \textbf{one NVIDIA A100-SXM4-80GB} GPU, on Google Cloud Spot VMs or on RunPod (our DuoAttention port, and quantization). Accuracy runs used PyTorch 2.14.1, Transformers 5.2.0 and kvpress 0.5.5. The repository pins every environment. In total we used \textbf{about 110 A100-hours}; the repository README breaks this down by experiment.
+
+%=====================================================================
+\section{Results: accuracy}\label{sec:results}
+%=====================================================================
+
+\begin{table}[t]
+\centering
+\footnotesize
+\caption{RULER accuracy (\%, mean of 13 tasks). Standard error is about $\pm$1.3 at 32K and 64K and $\pm$2.6 at 128K. Bold: within two standard errors of the full cache.}
+\label{tab:acc}
+\begin{tabular}{@{}lcrrr@{}}
+\toprule
+Method & KV kept & 32K & 64K & 128K \\
+\midrule
+Full cache & 100\% & 88.7 & 86.7 & 77.3 \\
+\midrule
+FP8 & 50\% & \textbf{89.2} & \textbf{86.3} & \textbf{76.8} \\
+KIVI-4 & 31\% & \textbf{89.2} & \textbf{86.5} & \textbf{78.0} \\
+KIVI-2 & 19\% & \textbf{86.1} & 80.4 & 64.2 \\
+\midrule
+SnapKV, question-aware & 50\% & \textbf{88.1} & \textbf{86.0} & \textbf{77.7} \\
+SnapKV, question-aware & 25\% & \textbf{88.3} & \textbf{84.3} & \textbf{74.1} \\
+SnapKV, question-blind & 50\% & 68.1 & 57.5 & 44.4 \\
+SnapKV, question-blind & 25\% & 46.4 & 36.2 & 30.0 \\
+\midrule
+DuoAttention & 50\% & 85.2 & 81.2 & 67.7 \\
+DuoAttention & 25\% & 42.6 & 35.1 & 7.9 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:acc} gives overall accuracy. Fig.~\ref{fig:acc-mem} plots it against memory at 128K, and Fig.~\ref{fig:acc-len} against context length. Table~\ref{tab:pertask64} breaks the scores down by task at 64K; the key 128K per-task numbers are given in the text.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=\columnwidth, height=6.2cm,
+  xlabel={Fraction of KV-cache bytes kept},
+  ylabel={RULER accuracy at 128K (\%)},
+  xmin=0.1, xmax=1.08, ymin=0, ymax=88,
+  xtick={0.19,0.25,0.31,0.5,1.0},
+  xticklabels={.19,.25,.31,.5,1},
+  grid=major, grid style={gray!20},
+  legend style={font=\scriptsize, at={(0.98,0.03)}, anchor=south east, cells={anchor=west}},
+  tick label style={font=\scriptsize}, label style={font=\footnotesize},
+]
+\addplot[only marks, mark=*, black, mark size=2.2pt] coordinates {(1.0,77.3)};
+\addlegendentry{Full cache}
+\addplot[only marks, mark=square*, blue!75!black, mark size=2.2pt] coordinates {(0.5,76.8) (0.31,78.0) (0.19,64.2)};
+\addlegendentry{FP8 / KIVI-4 / KIVI-2}
+\addplot[thick, mark=triangle*, green!50!black, mark size=2.6pt] coordinates {(0.25,74.1) (0.5,77.7)};
+\addlegendentry{SnapKV, question-aware}
+\addplot[thick, dashed, mark=triangle, red!75!black, mark size=2.6pt] coordinates {(0.25,30.0) (0.5,44.4)};
+\addlegendentry{SnapKV, question-blind}
+\addplot[thick, mark=diamond*, orange!85!black, mark size=2.6pt] coordinates {(0.25,7.9) (0.5,67.7)};
+\addlegendentry{DuoAttention}
+\node[font=\tiny, anchor=south] at (axis cs:0.5,78.2) {FP8};
+\node[font=\tiny, anchor=south] at (axis cs:0.31,78.6) {KIVI-4};
+\node[font=\tiny, anchor=north] at (axis cs:0.19,63.4) {KIVI-2};
+\end{axis}
+\end{tikzpicture}
+\caption{Accuracy against memory at 128K. FP8, KIVI-4 and question-aware SnapKV stay near the full cache with 25--50\% of the bytes. Question-blind SnapKV and DuoAttention fall well below it at the same budgets.}
+\label{fig:acc-mem}
+\end{figure}
+
+
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=\columnwidth, height=6.0cm,
+  xlabel={Context length (tokens)}, ylabel={RULER accuracy (\%)},
+  xmode=log, log basis x=2, xtick={32768,65536,131072}, xticklabels={32K,64K,128K},
+  xmin=26000, xmax=165000, ymin=0, ymax=95,
+  grid=major, grid style={gray!20},
+  legend style={font=\tiny, at={(0.5,-0.3)}, anchor=north, cells={anchor=west}},
+  legend columns=4,
+  tick label style={font=\scriptsize}, label style={font=\footnotesize},
+]
+\addplot[very thick, black, mark=*] coordinates {(32768,88.7)(65536,86.7)(131072,77.3)}; \addlegendentry{Full}
+\addplot[thick, blue!75!black, mark=square*] coordinates {(32768,89.2)(65536,86.5)(131072,78.0)}; \addlegendentry{KIVI-4}
+\addplot[thick, cyan!60!black, mark=square] coordinates {(32768,89.2)(65536,86.3)(131072,76.8)}; \addlegendentry{FP8}
+\addplot[thick, blue!45, dashed, mark=square*] coordinates {(32768,86.1)(65536,80.4)(131072,64.2)}; \addlegendentry{KIVI-2}
+\addplot[thick, green!50!black, mark=triangle*] coordinates {(32768,88.3)(65536,84.3)(131072,74.1)}; \addlegendentry{SnapKV-Q 25\%}
+\addplot[thick, red!75!black, dashed, mark=triangle] coordinates {(32768,68.1)(65536,57.5)(131072,44.4)}; \addlegendentry{SnapKV-B 50\%}
+\addplot[thick, orange!85!black, mark=diamond*] coordinates {(32768,85.2)(65536,81.2)(131072,67.7)}; \addlegendentry{Duo 50\%}
+\addplot[thick, orange!85!black, dotted, mark=diamond] coordinates {(32768,42.6)(65536,35.1)(131072,7.9)}; \addlegendentry{Duo 25\%}
+\end{axis}
+\end{tikzpicture}
+\caption{Accuracy against context length. Even the full cache loses 11 points from 32K to 128K. FP8, KIVI-4 and SnapKV-Q stay close to it at every length, while KIVI-2 and DuoAttention fall further behind as the context grows. SnapKV-Q at 50\% overlaps the full cache and is omitted.}
+\label{fig:acc-len}
+\end{figure}
+
+\begin{table*}[t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.6pt}
+\caption{Accuracy (\%) on every RULER task at 64K (50 examples each, about $\pm$6 points). s: niah\_single, mk: niah\_multikey, mv: niah\_multivalue, mq: niah\_multiquery. Bold: at least 15 points below the full cache.}
+\label{tab:pertask64}
+\begin{tabular}{@{}lrrrrrrrrrrrrr|r@{}}
+\toprule
+Method (KV kept) & s\_1 & s\_2 & s\_3 & mk\_1 & mk\_2 & mk\_3 & mv & mq & vt & cwe & fwe & qa\_1 & qa\_2 & Avg \\
+\midrule
+Full cache & 100 & 100 & 100 & 100 & 96 & 100 & 97.5 & 98.5 & 96.8 & 5.2 & 86.7 & 90 & 56 & 86.7 \\
+FP8 (50\%) & 100 & 100 & 100 & 100 & 96 & 100 & 96.5 & 99.5 & 96.4 & 6.4 & 86.7 & 86 & 54 & 86.3 \\
+KIVI-4 (31\%) & 100 & 100 & 100 & 100 & 96 & 98 & 97.5 & 99.0 & 97.2 & 5.2 & 87.3 & 88 & 56 & 86.5 \\
+KIVI-2 (19\%) & 100 & 100 & 94 & 100 & 94 & \textbf{56} & 96.0 & 98.5 & 88.4 & 4.0 & 86.0 & \textbf{72} & 56 & 80.4 \\
+SnapKV-Q (50\%) & 100 & 100 & 100 & 100 & 96 & 98 & 97.5 & 100 & 96.4 & 3.6 & 82.7 & 88 & 56 & 86.0 \\
+SnapKV-Q (25\%) & 100 & 100 & 100 & 100 & 96 & \textbf{84} & 97.5 & 99.5 & 96.0 & 3.0 & 75.3 & 88 & 56 & 84.3 \\
+SnapKV-B (50\%) & 100 & 94 & \textbf{8} & \textbf{68} & \textbf{38} & \textbf{30} & \textbf{59.5} & \textbf{72.0} & 93.2 & 3.2 & 83.3 & \textbf{50} & 48 & 57.5 \\
+SnapKV-B (25\%) & 100 & \textbf{50} & \textbf{4} & \textbf{24} & \textbf{8} & \textbf{4} & \textbf{27.5} & \textbf{29.0} & 83.6 & 0.0 & 78.7 & \textbf{32} & \textbf{30} & 36.2 \\
+DuoAttention (50\%) & 100 & 100 & 100 & 100 & 98 & 96 & 90.0 & 96.0 & \textbf{67.2} & 0.2 & 82.7 & 78 & 48 & 81.2 \\
+DuoAttention (25\%) & \textbf{36} & \textbf{50} & \textbf{82} & \textbf{32} & \textbf{0} & \textbf{0} & \textbf{24.5} & \textbf{33.5} & \textbf{47.6} & 0.0 & 86.0 & \textbf{36} & \textbf{28} & 35.1 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{Eviction works only if it sees the question}
+SnapKV gives some of the best and some of the worst results in Table~\ref{tab:acc}. When the question is in the prompt, keeping 50\% of the cache ties the full cache at every length. Keeping 25\% costs only 0.4, 2.4 and 3.3 points, which is within our noise threshold. When the context is compressed before the question is appended, the observation window holds only the end of the document. Keeping 50\% then loses 21--33 points, and keeping 25\% loses 42--50.
+
+The per-task scores suggest why. Without the question, SnapKV can keep only what stands out in the document itself. A needle hidden in repetitive filler (niah\_single\_1) stands out and survives. Frequent words (fwe) survive because they appear so often. A UUID hidden in an essay (niah\_single\_3) does not stand out, and the model needs every one of its tokens. Question-blind SnapKV scores 8 on this task at 64K, against 100 for the full cache. With the question in the window, the score returns to 100.
+
+Question-aware SnapKV still has a weak spot: niah\_multikey\_3, with its many similar UUIDs. Keeping 25\%, it falls from 100 to 84 at 64K and from 70 to 40 at 128K. A likely reason is that the question draws attention to all the similar keys, and a quarter of the cache cannot hold every candidate intact. Counting frequent words (fwe) also drops, from 87 to 75 at 64K, since the evidence is spread over the whole context.
+
+\subsection{Eight and four bits are enough; two bits break exact recall}
+FP8 and KIVI-4 stay within one standard error of the full cache at every length. KIVI-4 does this with 31\% of the bytes, and without needing to see the question.
+
+KIVI-2 loses 2.6, 6.3 and 13.1 points as the context grows. Most of the loss is in multi-key retrieval. On niah\_multikey\_3 it falls from 98 to 82 at 32K, from 100 to 56 at 64K, and from 70 to 5 at 128K. The last drop is from 14 to 1 correct out of the same 20 examples, which is far beyond noise (Fisher exact $p\approx2\times10^{-5}$). Other tasks change less, although qa\_1 drops by 18 points at 64K.
+
+The failures are near misses. KIVI-2 still answers with a UUID, but often the wrong one or a corrupted copy of the right one, such as \texttt{5c9f84ce-\ldots} instead of \texttt{5c9f85c3-\ldots}. With only four levels per element, the model probably can no longer tell similar keys apart or copy a long string exactly.
+
+\subsection{A fixed head split loses accuracy, and collapses at 25\%}
+Keeping 50\% of the cache, DuoAttention loses 3.5, 5.4 and 10.0 points against its own full-cache control. At 128K the largest losses are in multi-key retrieval (niah\_multikey\_3, 70 to 30) and variable tracking (vt, 72 to 42 against the control). A likely reason is that these tasks need distant evidence that the streaming heads have dropped.
+
+At 25\% the method collapses to 42.6, 35.1 and 7.9. At 128K it scores between 0 and 15 on every needle task. Only fwe is unchanged. Unlike SnapKV, DuoAttention fixes its split in advance, so it cannot adapt to where the answer is. GQA may make this worse, because each decision applies to four query heads at once.
+
+\subsection{Comparison at equal memory}
+With half the cache at 128K, FP8 (76.8) and question-aware SnapKV (77.7) tie the full cache (77.3). DuoAttention (67.7) and question-blind SnapKV (44.4) do not. With about a quarter, KIVI-4 (78.0 at 31\%) and question-aware SnapKV (74.1 at 25\%) stay within noise of it. If the question may not be known when the cache is compressed, quantization is the safer choice, because it keeps every token.
+
+%=====================================================================
+\section{Results: memory and speed}\label{sec:speed}
+%=====================================================================
+
+\subsection{Memory}
+At 128K the full cache takes 17.2\,GB. FP8, SnapKV at 50\% and DuoAttention at 50\% reduce it to about 8.6\,GB, KIVI-4 to 5.4\,GB, SnapKV at 25\% to 4.3\,GB and KIVI-2 to 3.2\,GB.
+
+Peak GPU memory for one request falls by less, because the 16\,GB of weights do not shrink. With SnapKV it goes from 48.9\,GB to 40.3\,GB (50\% kept) or 36.0\,GB (25\%). With KIVI-2 in our harness it goes to 34.9\,GB. That is a 1.4\x\ reduction, although the cache itself is 5.3\x\ smaller.
+
+Saving memory does not save energy here. At 128K, our harness uses 13.3\,kJ of GPU energy per example with the full cache and 13.8--15.5\,kJ with FP8 and KIVI, because our quantized caches decode more slowly.
+
+\subsection{Batch-1 latency}
+Table~\ref{tab:latency} gives the speed of a single request. Decoding is clearly faster only with FP8 in vLLM and with SnapKV at 128K. DuoAttention and KIVI decode more slowly than their full caches.
+
+\begin{table}[t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\caption{Batch-1 speedup over each method's own full cache. Above 1 is faster. Ranges cover SnapKV at 50\%, KIVI-4 and KIVI-2.}
+\label{tab:latency}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Decode speedup (TPOT) & 32K & 64K & 128K \\
+\midrule
+SnapKV 50\% kept & 0.98\x & 0.99\x & 1.38\x \\
+DuoAttention 50\% & 0.84\x & 0.86\x & 0.87\x \\
+KIVI-4 & 0.47\x & 0.58\x & 0.81\x \\
+KIVI-2 & 0.48\x & 0.59\x & 0.69\x \\
+FP8 (vLLM, with FlashInfer) & 1.10\x & 1.18\x & 1.32\x \\
+\midrule
+Prefill speedup (TTFT) & & & \\
+\midrule
+SnapKV, KIVI & 0.90--0.98\x & 0.96--0.99\x & 0.98--0.99\x \\
+DuoAttention 50\% & 1.01\x & 1.16\x & 1.37\x \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=\columnwidth, height=5.2cm,
+  xlabel={Context length (tokens)}, ylabel={TPOT, batch 1 (ms)},
+  xmode=log, log basis x=2, xtick={4096,8192,16384,32768,65536,131072}, xticklabels={4K,8K,16K,32K,64K,128K},
+  ymin=0, ymax=55, grid=major, grid style={gray!20},
+  legend style={font=\tiny, at={(0.02,0.98)}, anchor=north west, cells={anchor=west}},
+  tick label style={font=\scriptsize}, label style={font=\footnotesize},
+]
+\addplot[very thick, black, mark=*] coordinates {(4096,34.0)(8192,33.5)(16384,33.5)(32768,33.7)(65536,33.6)(131072,47.5)}; \addlegendentry{Full cache}
+\addplot[thick, green!50!black, mark=triangle*] coordinates {(32768,34.1)(65536,33.0)(131072,33.3)}; \addlegendentry{SnapKV, 50\% kept}
+\addplot[thick, gray, dashed, domain=4096:131072, samples=40] {8 + 0.000065536*x}; \addlegendentry{Bytes read / 2\,TB/s (weights + KV)}
+\end{axis}
+\end{tikzpicture}
+\caption{Decode time per token for one request in Hugging Face Transformers. The full cache stays near 33\,ms up to 64K, far above the time needed to read the weights and cache (dashed), so a smaller cache helps only at 128K. The two curves come from separate runs.}
+\label{fig:tpot}
+\end{figure}
+
+\textbf{Why a smaller cache barely helps.} In Hugging Face Transformers, the full cache takes about 33\,ms per token at every length from 4K to 64K (Fig.~\ref{fig:tpot}). Reading the weights explains about 8\,ms, and reading the cache only 2--4\,ms at 32K--64K. Most of the rest is fixed overhead from Python and from launching GPU kernels layer by layer. Removing half the cache therefore changes almost nothing, and SnapKV runs at 0.98--0.99\x. At 128K the full cache takes 46\,ms per token, and SnapKV brings this back to 33\,ms (1.38\x).
+
+\textbf{Why some methods are slower.} DuoAttention runs two attention calls per layer, one for each kind of head. This costs more than the smaller cache saves, so it decodes at 0.84--0.87\x. KIVI must unpack its 2- or 4-bit values at every step. It takes about 80\,ms per token at 32K and 64K, against 39--48\,ms for its full cache. At 128K the gap narrows, mainly because KIVI's full-cache baseline itself slows to 80\,ms.
+
+\textbf{FP8 in vLLM} decodes 1.1--1.3\x\ faster. However, vLLM uses a different attention kernel for each format (FlashInfer~\cite{ye2025flashinfer} for FP8, FlashAttention-2 for BF16), so we cannot say how much of the gain comes from the smaller cache.
+
+\textbf{Prefill} does not get faster with SnapKV, KIVI or FP8, which still process the full prompt. SnapKV's selection adds only about 0.4\,s to a 33\,s prefill at 128K. DuoAttention is the exception. Its streaming heads skip most of the earlier context, so prefill is 1.37\x\ faster at 128K.
+
+\subsection{Batch throughput}
+Saved memory becomes speed when it is spent on a larger batch. Table~\ref{tab:tput} compares the best throughput of each method, over all batch sizes that fit, with the best of its own full cache. Fig.~\ref{fig:tput} shows the curves at 32K.
+
+\begin{table}[t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\caption{Best decode throughput relative to each method's own full cache, on one A100-80GB. Parentheses: largest batch that fits, method / full cache. KIVI and SnapKV use replicated prefill.}
+\label{tab:tput}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Method & 32K & 64K & 128K \\
+\midrule
+SnapKV 50\% & 2.00\x\ (16/8) & 1.97\x\ (8/4) & 1.92\x\ (4/2) \\
+SnapKV 25\% & 3.48\x\ (32/8) & 3.95\x\ (16/4) & 3.89\x\ (8/2) \\
+DuoAttention 50\% & 1.81\x\ (16/8) & 1.84\x\ (8/4) & 1.86\x\ (4/2) \\
+DuoAttention 25\% & 3.26\x\ (32/8) & 3.48\x\ (16/4) & 3.52\x\ (8/2) \\
+KIVI-4 & 1.55\x\ (32/4) & 1.53\x\ (16/2) & 1.47\x\ (8/1) \\
+KIVI-2 & 1.92\x\ (32/4) & 1.84\x\ (16/2) & 1.82\x\ (8/1) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}
+\begin{semilogxaxis}[
+width=6.1cm, height=4.6cm, log basis x=2,
+    xtick={1,2,4,8,16,32}, xticklabels={1,2,4,8,16,32},
+    xlabel={Batch size}, ymin=0,
+    grid=major, grid style={gray!20},
+    tick label style={font=\scriptsize}, label style={font=\footnotesize},
+    title style={font=\footnotesize},
+    legend style={font=\tiny, at={(0.03,0.97)}, anchor=north west, cells={anchor=west}},
+ title={SnapKV (official selection)}, ylabel={Decode tokens/s}]
+\addplot[thick, black, mark=*] coordinates {(1,30)(2,56)(4,85)(8,100)};
+\addlegendentry{Full}
+\addplot[thick, green!50!black, mark=triangle*] coordinates {(1,30)(2,57)(4,115)(8,169)(16,201)};
+\addlegendentry{50\% kept}
+\addplot[thick, blue!70!black, mark=square*] coordinates {(1,30)(2,57)(4,112)(8,226)(16,334)(32,349)};
+\addlegendentry{25\% kept}
+\end{semilogxaxis}
+\end{tikzpicture}\hfill
+\begin{tikzpicture}
+\begin{semilogxaxis}[
+width=6.1cm, height=4.6cm, log basis x=2,
+    xtick={1,2,4,8,16,32}, xticklabels={1,2,4,8,16,32},
+    xlabel={Batch size}, ymin=0,
+    grid=major, grid style={gray!20},
+    tick label style={font=\scriptsize}, label style={font=\footnotesize},
+    title style={font=\footnotesize},
+    legend style={font=\tiny, at={(0.03,0.97)}, anchor=north west, cells={anchor=west}},
+ title={DuoAttention (official code)}]
+\addplot[thick, black, mark=*] coordinates {(1,34)(2,66)(4,127)(8,196)};
+\addlegendentry{Full}
+\addplot[thick, green!50!black, mark=triangle*] coordinates {(1,28)(2,53)(4,107)(8,211)(16,356)};
+\addlegendentry{50\% heads}
+\addplot[thick, blue!70!black, mark=square*] coordinates {(1,28)(2,54)(4,107)(8,216)(16,415)(32,640)};
+\addlegendentry{25\% heads}
+\end{semilogxaxis}
+\end{tikzpicture}\hfill
+\begin{tikzpicture}
+\begin{semilogxaxis}[
+width=6.1cm, height=4.6cm, log basis x=2,
+    xtick={1,2,4,8,16,32}, xticklabels={1,2,4,8,16,32},
+    xlabel={Batch size}, ymin=0,
+    grid=major, grid style={gray!20},
+    tick label style={font=\scriptsize}, label style={font=\footnotesize},
+    title style={font=\footnotesize},
+    legend style={font=\tiny, at={(0.03,0.97)}, anchor=north west, cells={anchor=west}},
+ title={KIVI (official code)}]
+\addplot[thick, black, mark=*] coordinates {(1,25)(2,41)(4,49)};
+\addlegendentry{FP16}
+\addplot[thick, green!50!black, mark=triangle*] coordinates {(1,12)(2,24)(4,48)(8,64)(16,72)(32,76)};
+\addlegendentry{KIVI-4}
+\addplot[thick, blue!70!black, mark=square*] coordinates {(1,12)(2,24)(4,48)(8,76)(16,85)(32,95)};
+\addlegendentry{KIVI-2}
+\end{semilogxaxis}
+\end{tikzpicture}
+\caption{Decode throughput against batch size at 32K. Each curve ends at the largest batch that fits. Compare curves only within a panel, because the three setups differ. At small batches compression does not help. It wins by continuing to larger batches after the full cache runs out of memory.}
+\label{fig:tput}
+\end{figure*}
+
+Every method gains throughput, mainly because it fits a larger batch. SnapKV and DuoAttention at 25\% fit four times the batch and reach 3.3--3.9\x. The gain is smaller than the batch ratio because each step takes longer as the total cache grows. There is also a limit. SnapKV with 10\% kept at 32K peaks at batch 64 (8.1\x) and is slower at batch 128.
+
+KIVI gains the least for the memory it saves. KIVI-2 fits eight times the batch of its full cache but reaches only 1.8--1.9\x, because unpacking takes longer as the batch grows. Its baseline also needs a caveat. The Transformers version that KIVI requires copies the cache at every step, so its full cache needs about twice its size in memory and fits only batch 4 at 32K. DuoAttention's full cache fits batch 8. KIVI's compressed cache pays a similar copying cost, so the ratio is fair within KIVI's own code, but it would be lower against a better full-cache baseline.
+
+\subsection{Serving engine: FP8 in vLLM}
+In vLLM, FP8 roughly doubles the number of tokens that fit in the cache, from 447K to 880K. That is 6.7 concurrent 128K requests instead of 3.4. Decode throughput, measured as the time beyond a prefill-only run, rises by up to 3.5\x\ (128K, batch 8). This compares FP8 with FlashInfer against BF16 with FlashAttention-2.
+
+End-to-end throughput does not change (0.95--1.05\x). Our requests have 32K--128K prompt tokens and only 128 output tokens, so for a single request prefill takes about two-thirds of the time at 32K, and it takes 90--97\% at 128K. FP8 does not speed up prefill, and on the A100, which has no FP8 hardware, prefill is 5--8\% slower. A compressed cache therefore pays off when outputs are long, not for long prompts with short answers.
+
+%=====================================================================
+\section{Discussion}\label{sec:discussion}
+%=====================================================================
+
+\subsection{Comparison with the published claims}
+\textbf{SnapKV.} The paper reports accuracy close to the full cache, and we confirm this with the question in the prompt, at both budgets. It does not carry over to a cache built before the question, where the loss is 21--50 points. The paper also reports 3.6\x\ faster generation at 16K. For a single request we see no speedup at 32K and 64K, and 1.38\x\ at 128K. We reach similar figures (3.5--3.9\x\ with 25\% kept) only as batch throughput, which is a different measure.
+
+\textbf{KIVI.} The paper reports ``almost the same quality'' at 2 bits. We see a small loss at 32K (2.6 points) but a large one at 128K (13.1), on exact recall that the paper's shorter benchmarks do not test. The paper's 2.6\x\ lower peak memory is measured with large batches. For one request we see 1.4\x, because the weights dominate. Our throughput gain for KIVI-2 (1.8--1.9\x) is below the paper's 2.35--3.47\x, which was measured with shorter prompts and longer outputs.
+
+\textbf{DuoAttention.} With half the cache, the paper reports RULER scores within 0.7 points of the full cache at 32K--128K on a long-context Llama-3-8B model. We lose 3.5--10 points on Llama-3.1-8B-Instruct. The model, the examples and the implementation all differ, and we did not separate these causes. The paper does report near-equal LongBench scores on Llama-3.1-8B-Instruct (38.91 against 39.01), so the benchmark may also matter. The paper reports up to 1.50\x\ faster decoding with GQA. With the official code we see slower decoding for one request (0.84--0.87\x), but 1.37\x\ faster prefill at 128K and 1.8--3.5\x\ throughput with larger batches.
+
+\textbf{NSA and Quest} were not run. NSA's reported speedups are for attention kernels in a model trained for it. Quest reduces what is read but still stores the full cache, so it would not allow the larger batches behind our throughput gains.
+
+\subsection{Which tasks break which methods}
+A single distinctive needle is the easiest case. It survives every method except question-blind SnapKV and DuoAttention at 25\%. Exact recall among many similar candidates (niah\_multikey\_3) is the most sensitive test. At 128K it has the largest drop for KIVI-2, for question-aware SnapKV at 25\% and for DuoAttention at 50\%. Variable tracking (vt) mainly hurts DuoAttention. Counting frequent words (fwe) barely separates the methods, so a benchmark built on such tasks would hide most of the damage.
+
+\subsection{Lessons for benchmarking KV compression}
+Some of our early numbers were misleading, for reasons that are easy to repeat.
+\begin{itemize}
+\item \textbf{Measure stored bytes.} A method that masks entries without freeing them gives the right accuracy but saves no memory. Nominal bit widths also mislead: KIVI-2 keeps 19\% of the bytes, not 12.5\%.
+\item \textbf{State when the question arrives.} Compressing the context first, as kvpress does, cut SnapKV's accuracy roughly in half at 25\% kept.
+\item \textbf{Use a baseline in the same code, and check that it is fast.} Our DuoAttention port copies its cache as it grows, and its full-cache control takes 5.4\x\ as long per token as Hugging Face at 128K. Against that control, DuoAttention looks 1.7\x\ faster. In the official code it is slower (0.87\x).
+\item \textbf{Check what limits the batch.} When the whole batch is prefilled at once, SnapKV at 25\% and at 10\% both appear to gain 2.7\x\ at 32K. With replicated prefill, they gain 3.5\x\ and 8.1\x.
+\item \textbf{Report end-to-end time as well as decode time.} In vLLM, FP8 decodes up to 3.5\x\ faster, yet end-to-end throughput does not change.
+\end{itemize}
+
+\subsection{Practical guidance}
+\begin{itemize}
+\item \textbf{The question is known at prefill} (single-turn use): question-aware eviction to 25--50\% costs little accuracy and gives the largest throughput gains.
+\item \textbf{One cache serves many questions} (chat history, shared documents): avoid eviction and use FP8 or 4-bit quantization.
+\item \textbf{The goal is lower latency for one request:} do not expect much from a smaller cache.
+\item \textbf{Prompts are long and answers short:} prefill dominates, so only a method that speeds up prefill can help much. Of those we tested, that is DuoAttention.
+\end{itemize}
+
+\subsection{Limitations}
+\textbf{Coverage.} We test one model on one synthetic benchmark with one seed. RULER rewards exact recall, so losses on natural tasks may be smaller. At 128K there are only 20 examples per task, so per-task differences under about 15 points may be noise. H$_2$O, KVQuant, Quest and NSA were not run.
+
+\textbf{Implementations.} DuoAttention and quantization accuracy come from our own implementations, and their speed from separate official code or vLLM. The two SnapKV variants also differ in more than the question: kvpress uses a window of 64 tokens and the official code 32. We did not test the window size separately, although it is unlikely to explain a gap of 20--50 points.
+
+\textbf{Speed.} The throughput sweeps for SnapKV, KIVI and DuoAttention measure decoding only, not a server with arriving requests, because vLLM does not support these methods. GPUs with FP8 hardware, such as the H100, may give different FP8 results.
+
+%=====================================================================
+\section{Conclusion}
+%=====================================================================
+
+We compared three families of KV-cache compression on the same model, benchmark and examples. Question-aware SnapKV, FP8 and KIVI-4 keep full-cache accuracy, within noise, with 25--50\% of the memory. KIVI-2 and DuoAttention lose accuracy as the context grows, above all when the model must recall one exact item among many similar ones. The same method can also give very different results. At 25\% kept, SnapKV loses about half its accuracy or more if it compresses the context before seeing the question.
+
+Saving memory is not the same as saving time. For a single request, reading the cache is a small part of each decoding step, so compression rarely helps. With a larger batch, it raises decode throughput by 1.5--3.9\x. Future work should combine eviction with quantization, test eviction methods designed for reused caches, and measure end-to-end serving once engines support these methods.
+
+%=====================================================================
+\section*{Contributions}
+%=====================================================================
+\textbf{Jiahao Chen Zhou:} RULER harness and dataset, full-cache baseline, SnapKV (kvpress and official code, question-aware vs.\ question-blind, 50\% and 25\%), official-code batch-1 speed and batch-throughput benchmarks for SnapKV, DuoAttention and KIVI, and GCP infrastructure.
+
+\textbf{Lin Zhang:} DuoAttention (functional port with separate retrieval and streaming caches, matched full control, RULER at 50\% and 25\%, memory, latency and throughput), NSA and the eight-paper survey and literature table, comparison with the DuoAttention paper.
+
+\textbf{Leah Li:} KV quantization (FP8, KIVI-4 and KIVI-2 caches and tests, RULER and latency), the vLLM full-cache reproduction and FP8 KV capacity and throughput, comparison with the KIVI paper, compute summary.
+
+%=====================================================================
+\section*{AI tool use}
+%=====================================================================
+The research questions, method choices, experimental design and the interpretation of results were decided by the team. AI coding assistants (Claude Code by Anthropic, and GPT models by OpenAI) helped implement scripts. AI was also used to proofread and check grammar, as well as generating plots.
+
+%=====================================================================
+\begin{thebibliography}{99}
+\bibitem{xiao2024streamingllm}
+G.~Xiao, Y.~Tian, B.~Chen, S.~Han, and M.~Lewis, ``Efficient streaming language models with attention sinks,'' in \emph{Proc. ICLR}, 2024.
+
+\bibitem{zhang2023h2o}
+Z.~Zhang, Y.~Sheng, T.~Zhou, T.~Chen, L.~Zheng, R.~Cai, Z.~Song, Y.~Tian, C.~R{\'e}, C.~Barrett, Z.~Wang, and B.~Chen, ``H$_2$O: Heavy-hitter oracle for efficient generative inference of large language models,'' in \emph{Proc. NeurIPS}, 2023.
+
+\bibitem{li2024snapkv}
+Y.~Li, Y.~Huang, B.~Yang, B.~Venkitesh, A.~Locatelli, H.~Ye, T.~Cai, P.~Lewis, and D.~Chen, ``SnapKV: LLM knows what you are looking for before generation,'' in \emph{Proc. NeurIPS}, 2024.
+
+\bibitem{liu2024kivi}
+Z.~Liu, J.~Yuan, H.~Jin, S.~Zhong, Z.~Xu, V.~Braverman, B.~Chen, and X.~Hu, ``KIVI: A tuning-free asymmetric 2bit quantization for KV cache,'' in \emph{Proc. ICML}, 2024.
+
+\bibitem{hooper2024kvquant}
+C.~Hooper, S.~Kim, H.~Mohammadzadeh, M.~W. Mahoney, Y.~S. Shao, K.~Keutzer, and A.~Gholami, ``KVQuant: Towards 10 million context length LLM inference with KV cache quantization,'' in \emph{Proc. NeurIPS}, 2024.
+
+\bibitem{xiao2025duoattention}
+G.~Xiao, J.~Tang, J.~Zuo, J.~Guo, S.~Yang, H.~Tang, Y.~Fu, and S.~Han, ``DuoAttention: Efficient long-context LLM inference with retrieval and streaming heads,'' in \emph{Proc. ICLR}, 2025.
+
+\bibitem{yuan2025nsa}
+J.~Yuan \emph{et al.}, ``Native sparse attention: Hardware-aligned and natively trainable sparse attention,'' in \emph{Proc. ACL}, 2025.
+
+\bibitem{tang2024quest}
+J.~Tang, Y.~Zhao, K.~Zhu, G.~Xiao, B.~Kasikci, and S.~Han, ``Quest: Query-aware sparsity for efficient long-context LLM inference,'' in \emph{Proc. ICML}, 2024.
+
+\bibitem{hsieh2024ruler}
+C.-P. Hsieh, S.~Sun, S.~Kriman, S.~Acharya, D.~Rekesh, F.~Jia, Y.~Zhang, and B.~Ginsburg, ``RULER: What's the real context size of your long-context language models?'' in \emph{Proc. COLM}, 2024.
+
+\bibitem{ainslie2023gqa}
+J.~Ainslie, J.~Lee-Thorp, M.~de~Jong, Y.~Zemlyanskiy, F.~Lebr{\'o}n, and S.~Sanghai, ``GQA: Training generalized multi-query transformer models from multi-head checkpoints,'' in \emph{Proc. EMNLP}, 2023.
+
+\bibitem{kwon2023vllm}
+W.~Kwon, Z.~Li, S.~Zhuang, Y.~Sheng, L.~Zheng, C.~H. Yu, J.~E. Gonzalez, H.~Zhang, and I.~Stoica, ``Efficient memory management for large language model serving with PagedAttention,'' in \emph{Proc. SOSP}, 2023.
+
+\bibitem{dao2023flashattention2}
+T.~Dao, ``FlashAttention-2: Faster attention with better parallelism and work partitioning,'' in \emph{Proc. ICLR}, 2024.
+
+\bibitem{ye2025flashinfer}
+Z.~Ye \emph{et al.}, ``FlashInfer: Efficient and customizable attention engine for LLM inference serving,'' in \emph{Proc. MLSys}, 2025.
+
+\bibitem{micikevicius2022fp8}
+P.~Micikevicius \emph{et al.}, ``FP8 formats for deep learning,'' arXiv:2209.05433, 2022.
+
+\bibitem{kvpress}
+NVIDIA, ``kvpress: LLM KV cache compression made easy,'' \url{https://github.com/NVIDIA/kvpress}, v0.5.5, 2025.
+
+\bibitem{grattafiori2024llama3}
+A.~Grattafiori \emph{et al.}, ``The Llama 3 herd of models,'' arXiv:2407.21783, 2024.
+\end{thebibliography}
+
+\end{document}
